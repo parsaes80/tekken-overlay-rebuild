@@ -1,0 +1,236 @@
+// Zig build of the Tekken Overlay rebuild.
+// Written for zig 0.17.0; the build-script API changes between zig releases.
+//
+//   zig build                          -> zig-out/bin/TekkenOverlay.exe, zig-out/bin/Tekken8Overlay.dll
+//   zig build test                     -> scanner + bone-math tests (through Wine when not on Windows)
+//   zig build preview [-Dpreview-settings=<yaml>]  -> zig-out/preview/preview-*.png (Linux + Wine)
+//   zig build -Doptimize=debug         (default fast)
+//
+// There is no globbing: when adding a .cpp file to overlay/src, add it to `overlay_sources` below.
+const std = @import("std");
+
+const yaml_cpp_sources = [_][]const u8{
+    "binary.cpp",      "convert.cpp",     "depthguard.cpp",      "directives.cpp",  "emit.cpp",
+    "emitfromevents.cpp", "emitter.cpp",  "emitterstate.cpp",    "emitterutils.cpp", "exceptions.cpp",
+    "exp.cpp",         "memory.cpp",      "nodebuilder.cpp",     "node.cpp",        "node_data.cpp",
+    "nodeevents.cpp",  "null.cpp",        "ostream_wrapper.cpp", "parse.cpp",       "parser.cpp",
+    "regex_yaml.cpp",  "scanner.cpp",     "scanscalar.cpp",      "scantag.cpp",     "scantoken.cpp",
+    "simplekey.cpp",   "singledocparser.cpp", "stream.cpp",      "tag.cpp",
+};
+
+// Everything in overlay/src except dllmain.cpp (that goes into the DLL itself).
+const overlay_sources = [_][]const u8{
+    "BusinessLayer/BasicMods.cpp",
+    "BusinessLayer/DisplayMods.cpp",
+    "BusinessLayer/Interpolation.cpp",
+    "BusinessLayer/SettingsManager.cpp",
+    "Common/Diagnostics.cpp",
+    "Common/Paths.cpp",
+    "DataAccess/D3D12RenderingEventDispatcher.cpp",
+    "DataAccess/GameAddresses.cpp",
+    "DataAccess/Gateways.cpp",
+    "DataAccess/Memory.cpp",
+    "DataAccess/UnrealEngine.cpp",
+    "DataAccess/WindowProcedureHandler.cpp",
+    "Tekken8Overlay.cpp",
+    "View/MainWindow.cpp",
+    "View/Pages.cpp",
+    "View/Widgets.cpp",
+};
+
+const common_defines = [_][]const u8{ "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX" };
+// zig's bundled libc++ headers trip clang's nullability warning everywhere; it is noise.
+const project_cxx_flags = [_][]const u8{ "-std=c++20", "-Wno-nullability-completeness" } ++ common_defines;
+const third_party_cxx_flags = [_][]const u8{ "-std=c++20", "-w" } ++ common_defines;
+const third_party_c_flags = [_][]const u8{"-w"} ++ common_defines;
+
+const Context = struct {
+    b: *std.Build,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+
+    fn module(ctx: Context) *std.Build.Module {
+        return ctx.b.createModule(.{
+            .target = ctx.target,
+            .optimize = ctx.optimize,
+            .link_libc = true,
+            .link_libcpp = true,
+            .strip = ctx.optimize != .debug,
+            // zig enables UBSan traps for C/C++ in Debug; the vendored libraries are not UBSan-clean.
+            .sanitize_c = .off,
+        });
+    }
+
+    fn staticLibrary(ctx: Context, name: []const u8, root: []const u8, files: []const []const u8, flags: []const []const u8) *std.Build.Step.Compile {
+        const m = ctx.module();
+        m.addCSourceFiles(.{ .root = ctx.b.path(root), .files = files, .flags = flags });
+        return ctx.b.addLibrary(.{ .linkage = .static, .name = name, .root_module = m });
+    }
+
+    // Header search paths shared by everything that includes the vendored libraries (as -isystem).
+    fn addThirdPartyIncludes(ctx: Context, m: *std.Build.Module) void {
+        for ([_][]const u8{
+            "third_party/imgui",          "third_party/imgui/backends", "third_party/minhook/include",
+            "third_party/yaml-cpp/include", "third_party/loguru",
+        }) |dir| m.addSystemIncludePath(ctx.b.path(dir));
+        m.addCMacro("YAML_CPP_STATIC_DEFINE", "1");
+        m.addCMacro("LOGURU_WITH_STREAMS", "1");
+    }
+};
+
+// A Fail step when a third_party submodule is not at the commit
+// pinned by this repo ("+" differs from the pin, "-" not initialised, "U" conflict). A deliberate
+// upgrade passes once staged (git add third_party/<lib>); see docs/codebase.md section 10.
+// Returns null when the pins match or there is no git checkout to compare against.
+fn checkSubmodules(b: *std.Build) ?*std.Build.Step {
+    var code: u8 = undefined;
+    const root = b.root.toString(b.allocator) catch @panic("OOM");
+    // zig 0.17 caches the result of running build.zig; git state is invisible to that cache, so
+    // without this a stale "pins match" result would be reused after a submodule moves.
+    b.graph.poisonCache();
+    const status = b.runAllowFail(&.{ "git", "-C", root, "submodule", "status" }, &code, .ignore) catch
+        return null;
+    var drift: std.ArrayList(u8) = .empty;
+    var lines = std.mem.tokenizeScalar(u8, status, '\n');
+    while (lines.next()) |line|
+        if (line[0] == '+' or line[0] == '-' or line[0] == 'U')
+            drift.print(b.allocator, "\n  {s}", .{line}) catch @panic("OOM");
+    if (drift.items.len == 0) return null;
+    return &b.addFail(b.fmt("Submodules do not match the pinned commits:{s}\n" ++
+        "Restore them with:  git submodule update --init --recursive\n" ++
+        "(To upgrade a library on purpose, see docs/codebase.md section 10.)", .{drift.items})).step;
+}
+
+pub fn build(b: *std.Build) void {
+    const ctx = Context{
+        .b = b,
+        .target = b.standardTargetOptions(.{
+            .default_target = .{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu },
+        }),
+        .optimize = b.option(std.builtin.OptimizeMode, "optimize", "Optimization mode (default fast)") orelse .fast,
+    };
+
+    // ---- vendored libraries (unmodified sources) -------------------------------------------
+    const imgui = ctx.staticLibrary("imgui", "third_party/imgui", &.{
+        "imgui.cpp", "imgui_draw.cpp", "imgui_tables.cpp", "imgui_widgets.cpp",
+    }, &third_party_cxx_flags);
+    imgui.root_module.addIncludePath(b.path("third_party/imgui"));
+
+    // DX12 + Win32 backends: only the DLL links these (the UI preview stubs the one call it needs).
+    const imgui_backends = ctx.staticLibrary("imgui_backends", "third_party/imgui/backends", &.{
+        "imgui_impl_win32.cpp", "imgui_impl_dx12.cpp",
+    }, &third_party_cxx_flags);
+    imgui_backends.root_module.addIncludePath(b.path("third_party/imgui"));
+
+    const minhook = ctx.staticLibrary("minhook", "third_party/minhook/src", &.{
+        "buffer.c", "hook.c", "trampoline.c", "hde/hde64.c",
+    }, &third_party_c_flags);
+    minhook.root_module.addIncludePath(b.path("third_party/minhook/include"));
+
+    const yaml_cpp = ctx.staticLibrary("yaml-cpp", "third_party/yaml-cpp/src", &yaml_cpp_sources, &third_party_cxx_flags);
+    yaml_cpp.root_module.addIncludePath(b.path("third_party/yaml-cpp/include"));
+    yaml_cpp.root_module.addCMacro("YAML_CPP_STATIC_DEFINE", "1");
+
+    const loguru = ctx.staticLibrary("loguru", "third_party/loguru", &.{"loguru.cpp"}, &third_party_cxx_flags);
+    loguru.root_module.addCMacro("LOGURU_WITH_STREAMS", "1");
+    loguru.root_module.addCMacro("LOGURU_STACKTRACES", "0");
+
+    // ---- overlay_core: all of overlay/src except DllMain (shared by the DLL, tests, preview) --
+    const core = ctx.staticLibrary("overlay_core", "overlay/src", &overlay_sources, &project_cxx_flags);
+    core.root_module.addIncludePath(b.path("overlay/src"));
+    ctx.addThirdPartyIncludes(core.root_module);
+
+    const linkCore = struct {
+        fn f(m: *std.Build.Module, libs: []const *std.Build.Step.Compile) void {
+            for (libs) |lib| m.linkLibrary(lib);
+        }
+    }.f;
+    const core_libs = [_]*std.Build.Step.Compile{ core, imgui, minhook, yaml_cpp, loguru };
+
+    // ---- Tekken8Overlay.dll -----------------------------------------------------------------
+    const dll_module = ctx.module();
+    dll_module.addCSourceFiles(.{ .root = b.path("overlay/src"), .files = &.{"dllmain.cpp"}, .flags = &project_cxx_flags });
+    dll_module.addIncludePath(b.path("overlay/src"));
+    ctx.addThirdPartyIncludes(dll_module);
+    linkCore(dll_module, &core_libs);
+    dll_module.linkLibrary(imgui_backends);
+    for ([_][]const u8{ "d3d12", "dxgi", "d3dcompiler_47", "imm32", "user32", "gdi32", "shell32", "dwmapi", "ole32" }) |lib|
+        dll_module.linkSystemLibrary(lib, .{});
+    const dll = b.addLibrary(.{ .linkage = .dynamic, .name = "Tekken8Overlay", .root_module = dll_module });
+    b.getInstallStep().dependOn(&b.addInstallArtifact(dll, .{ .implib_dir = .disabled, .pdb_dir = .disabled }).step);
+
+    // ---- TekkenOverlay.exe (injector) --------------------------------------------------------
+    const exe_module = ctx.module();
+    exe_module.addCSourceFiles(.{ .root = b.path("injector"), .files = &.{"main.cpp"}, .flags = &project_cxx_flags });
+    exe_module.linkSystemLibrary("psapi", .{});
+    const exe = b.addExecutable(.{ .name = "TekkenOverlay", .root_module = exe_module });
+    b.getInstallStep().dependOn(&b.addInstallArtifact(exe, .{ .pdb_dir = .disabled }).step);
+
+    // ---- tests: zig build test ----------------------------------------------------------------
+    const test_step = b.step("test", "Build and run the scanner and bone-math tests (via Wine off Windows)");
+    const host_is_windows = b.graph.host.result.os.tag == .windows;
+    for ([_][]const u8{ "scanner_test", "transform_math_test" }) |name| {
+        const m = ctx.module();
+        m.addCSourceFiles(.{ .root = b.path("tests"), .files = &.{b.fmt("{s}.cpp", .{name})}, .flags = &project_cxx_flags });
+        m.addIncludePath(b.path("overlay/src"));
+        ctx.addThirdPartyIncludes(m);
+        linkCore(m, &core_libs);
+        const t = b.addExecutable(.{ .name = name, .root_module = m });
+        const run = if (host_is_windows) b.addRunArtifact(t) else blk: {
+            const r = b.addSystemCommand(&.{"wine"});
+            r.addArtifactArg(t);
+            r.setEnvironmentVariable("WINEDEBUG", "-all");
+            break :blk r;
+        };
+        // Inherit stdio: the step then fails only on a non-zero exit code. (In "check" mode the
+        // programs' log lines on stderr, e.g. loguru's "Failed to find assets folder", fail the step.)
+        run.stdio = .inherit;
+        test_step.dependOn(&run.step);
+    }
+
+    // ---- submodule pin check: every compile step waits for it ---------------------------------
+    if (checkSubmodules(b)) |fail| {
+        for ([_]*std.Build.Step.Compile{ imgui, imgui_backends, minhook, yaml_cpp, loguru, core, dll, exe }) |c|
+            c.step.dependOn(fail);
+    }
+
+    // ---- UI preview: zig build preview ----------------------------------------------------------
+    const preview_module = ctx.module();
+    preview_module.addCSourceFiles(.{ .root = b.path("tests"), .files = &.{"ui_preview.cpp"}, .flags = &project_cxx_flags });
+    preview_module.addIncludePath(b.path("overlay/src"));
+    ctx.addThirdPartyIncludes(preview_module);
+    linkCore(preview_module, &core_libs);
+    const ui_preview = b.addExecutable(.{ .name = "ui_preview", .root_module = preview_module });
+
+    // Without -Dpreview-settings the pages are rendered with default settings.
+    const settings = b.option([]const u8, "preview-settings", "Settings file rendered by `zig build preview`");
+    // Linux/macOS host + Wine only. Renders into a build-cache directory that is then installed to
+    // zig-out/preview (the install prefix is not known while build.zig runs).
+    const preview = b.addSystemCommand(&.{
+        "sh", "-c",
+        \\set -e
+        \\exe="$(realpath "$1")"; py="$(realpath "$4")"   # zig may pass paths relative to the project root
+        \\mkdir -p "$2" && rm -f "$2/preview-settings.yaml"
+        \\if [ -n "$3" ]; then cp "$3" "$2/preview-settings.yaml"; fi
+        \\cd "$2"
+        \\WINEDEBUG=-all wine "$exe" preview-settings.yaml preview
+        \\for page in display-settings misc engine-show-flags; do
+        \\  python3 -I "$py" "preview-$page.rgba" "preview-$page.png"
+        \\done
+        ,
+        "preview",
+    });
+    preview.addArtifactArg(ui_preview);
+    const rendered = preview.addOutputDirectoryArg("preview");
+    if (settings) |file| preview.addFileArg(b.graph.cwdRelativePath(file)) else preview.addArg("");
+    preview.addFileArg(b.path("tools/rgba_to_png.py"));
+    preview.has_side_effects = true;
+    preview.stdio = .inherit;
+    const install_preview = b.addInstallDirectory(.{
+        .source_dir = rendered,
+        .install_dir = .prefix,
+        .install_subdir = "preview",
+        .include_extensions = &.{".png"},
+    });
+    b.step("preview", "Render the Settings window offscreen to zig-out/preview/*.png (Wine)").dependOn(&install_preview.step);
+}

@@ -1,0 +1,288 @@
+#pragma once
+// The feature mods, one class per original BusinessLayer class. Each reads/writes its own
+// section of Tekken8OverlaySettings.yaml under the same key as the original, and draws the
+// same controls/tooltips as the original *View class.
+
+#include <array>
+#include <atomic>
+#include <mutex>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "BusinessLayer/ModBase.h"
+#include "BusinessLayer/TransformMath.h"
+#include "DataAccess/Gateways.h"
+#include "DataAccess/UnrealEngine.h"
+#include "View/Widgets.h"
+
+namespace Tekken8Overlay::BusinessLayer {
+
+using TekkenOverlayCommon::BusinessLayer::ModBase;
+using Tekken8Overlay::DataAccess::TekkenGateway;
+using Tekken8Overlay::DataAccess::UnrealEngineGateway;
+
+// TekkenOverlayCommon::BusinessLayer::FPSUnlocker + Tekken8Overlay::DataAccess::FPSUnlockerGateway
+class FPSUnlocker : public ModBase {
+public:
+    FPSUnlocker(TekkenGateway& tekken, float** fpsVariable);
+    const char* SettingsKey() const override { return "TekkenOverlayCommon::BusinessLayer::FPSUnlocker"; }
+    const char* MenuName() const override { return "FPS Unlocker"; }
+    void Load(const YAML::Node& section) override;
+    void Save(YAML::Node section) const override;
+    void DrawSettings() override;
+
+private:
+    void Apply(); // 0x180029580, every rendered frame
+    float** m_fpsVariable;
+    bool m_enabled = true;
+    int m_fps = 300;
+    int m_fpsInput = 300;
+};
+
+// Tekken8Overlay::BusinessLayer::NetworkLag: replaces int GetInputLag(InputLag*, int).
+class NetworkLag : public ModBase {
+public:
+    explicit NetworkLag(void* inputLagGetter);
+    const char* SettingsKey() const override { return "Tekken8Overlay::BusinessLayer::NetworkLag"; }
+    const char* MenuName() const override { return "Network Lag"; }
+    void Load(const YAML::Node& section) override;
+    void Save(YAML::Node section) const override;
+    void DrawSettings() override;
+
+private:
+    std::shared_ptr<void> m_hook;
+    bool m_enabled = false;
+    int m_inputLag = 0;
+};
+
+// Tekken8Overlay::BusinessLayer::FOVChanger: pre-hook on CalculateProjectionMatrixGivenView.
+class FOVChanger : public ModBase {
+public:
+    FOVChanger(UnrealEngineGateway& engine, void* calculateProjectionMatrixGivenView);
+    const char* SettingsKey() const override { return "Tekken8Overlay::BusinessLayer::FOVChanger"; }
+    const char* MenuName() const override { return "FOV"; }
+    void Load(const YAML::Node& section) override;
+    void Save(YAML::Node section) const override;
+    void DrawSettings() override;
+
+private:
+    void ApplyAspectRatioConstraint();
+    void ApplyPreserveYFOV();
+    UnrealEngineGateway& m_engine;
+    std::shared_ptr<void> m_hook;
+    bool m_enabled = false;
+    bool m_unlockAspectRatio = false;
+    bool m_preserveYFOV = false;
+    float m_wantedFOV = -1.0f;
+    float m_cameraAspectRatio = -1.0f;
+};
+
+// Tekken8Overlay::BusinessLayer::Interpolation: renders camera and characters between the
+// last two 60 Hz gameplay states.
+class Interpolation : public ModBase {
+public:
+    Interpolation(UnrealEngineGateway& engine, TekkenGateway& tekken, void* doUpdateCamera,
+                  void* setActorLocationAndRotation, void* performAnimationProcessing);
+    const char* SettingsKey() const override { return "Tekken8Overlay::BusinessLayer::Interpolation"; }
+    const char* MenuName() const override { return "Interpolation"; }
+    void Load(const YAML::Node& section) override;
+    void Save(YAML::Node section) const override;
+    void DrawSettings() override;
+
+    struct Track {
+        T8SDK::FVector PreviousLocation, TargetLocation;
+        T8SDK::FRotator PreviousRotation, TargetRotation;
+        bool NewStep = false;
+        bool Valid = false;
+    };
+
+    // UE5 FTransform (double precision): quaternion, translation, scale; each padded to 4 doubles.
+    using Transform = TransformMath::Transform;
+
+    // Per-character bone state (+0x260 / +0x2C0 in the original object).
+    struct BoneTrack {
+        std::atomic<bool> NewStep { false };
+        std::mutex Lock; // fight-start seeding (game thread) vs blending (animation worker threads)
+        std::vector<Transform> Previous, Target, Output;
+    };
+
+private:
+    void OnFightStart();
+    void InterpolateCamera(void* cameraManager);
+    void InterpolateBones(BoneTrack& track, T8SDK::TArray<Transform>& spaceBases); // FUN_1800244e0
+
+    TekkenGateway& m_tekken;
+    std::shared_ptr<void> m_cameraHook;
+    std::shared_ptr<void> m_actorHook;
+    std::shared_ptr<void> m_boneHook;
+    bool m_enabled = true;
+    Track m_camera;
+    std::array<void*, 2> m_characters {};
+    std::array<Track, 2> m_characterTracks;
+    std::array<std::atomic<void*>, 2> m_meshes {}; // character skeletal mesh components (+0x258 / +0x2B8)
+    std::array<BoneTrack, 2> m_boneTracks;
+};
+
+// Tekken8Overlay::BusinessLayer::EngineFlags: FEngineShowFlags bits + view mode.
+class EngineFlags : public ModBase {
+public:
+    static constexpr int FlagCount = 3 * 32;
+
+    EngineFlags(UnrealEngineGateway& engine, void* applyViewMode, int64_t viewModeIndexOffset,
+                int64_t engineShowFlagsOffset);
+    const char* SettingsKey() const override { return "Tekken8Overlay::BusinessLayer::EngineFlags"; }
+    const char* MenuName() const override { return "Engine Show Flags"; }
+    void Load(const YAML::Node& section) override;
+    void Save(YAML::Node section) const override;
+    void DrawSettings() override;
+
+private:
+    uint32_t* ShowFlags() const;
+    void ApplyAll();
+    UnrealEngineGateway& m_engine;
+    void* m_applyViewMode;
+    int64_t m_viewModeIndexOffset, m_engineShowFlagsOffset;
+    int m_viewModeIndex = 3;
+    TekkenOverlayCommon::View::DropDownMenu m_viewModeMenu;
+    std::array<bool, FlagCount> m_flags {};
+    std::array<bool, FlagCount> m_loaded {};
+};
+
+// TekkenOverlayCommon::BusinessLayer::AddConsoleMod: brings back the "~" UE console.
+class AddConsoleMod : public ModBase {
+public:
+    explicit AddConsoleMod(UnrealEngineGateway& engine);
+    const char* SettingsKey() const override { return "TekkenOverlayCommon::BusinessLayer::AddConsoleMod"; }
+    const char* MenuName() const override { return "Console"; }
+    void Load(const YAML::Node& section) override;
+    void Save(YAML::Node section) const override;
+    void DrawSettings() override;
+
+private:
+    void SetEnabled(bool enabled);
+    UnrealEngineGateway& m_engine;
+    bool m_enabled = false;
+};
+
+// Tekken8Overlay::BusinessLayer::DisplaySettings: cvars + light/post-process tweaks.
+class DisplaySettings : public ModBase {
+public:
+    DisplaySettings(UnrealEngineGateway& engine, TekkenGateway& tekken);
+    const char* SettingsKey() const override { return "Tekken8Overlay::BusinessLayer::DisplaySettings"; }
+    const char* MenuName() const override { return "Display Settings"; }
+    void Load(const YAML::Node& section) override;
+    void Save(YAML::Node section) const override;
+    void DrawSettings() override;
+
+    bool OLEDFix() const { return m_oledFix; }
+    void DrawCustomConfig(); // the separate "Custom Config" panel
+
+private:
+    TekkenOverlayCommon::View::DropDownMenu m_giQualityMenu, m_reflectionQualityMenu, m_giMethodMenu,
+        m_reflectionMethodMenu, m_aaMethodMenu;
+    std::string m_consoleConfigInput;
+    void ApplyAll();
+    void ApplyConsoleConfig();
+    void SetPostProcessingVolumesEnabled(bool enabled);
+    void SetCharacterLightsHidden(bool hidden);
+    void ApplyCharacterLightColor();
+    void SetOtherLightsVisible(bool visible);
+    void UpdateHud(); // game thread, every tick
+    void ScanForButtonPrompts();
+
+    UnrealEngineGateway& m_engine;
+    int m_globalIlluminationQuality = 0;
+    int m_reflectionQuality = 0;
+    int m_globalIlluminationMethod = 2;
+    int m_reflectionMethod = 2;
+    int m_aaMethod = 2;
+    T8SDK::FLinearColor m_lightColor;
+    std::string m_consoleConfig;
+    bool m_disablePostProcessingVolumes = false;
+    bool m_disableBakedInLighting = false;
+    bool m_disableUpscaling = false;
+    bool m_disableCharacterLights = false;
+    bool m_applyCustomCharacterLightingColor = false;
+    bool m_disableOtherLights = false;
+    bool m_oledFix = true;
+    std::vector<void*> m_hiddenLights;
+
+    // "Hide Button Prompts" (rebuild-only feature): hides the button prompts. m_disableHud is the checkbox;
+    // the game thread mirrors it through m_hudWanted and owns everything below it.
+    struct PromptWidget {
+        T8SDK::UObject* Object;
+        uint32_t Index;                     // GObjects slot; the widget is alive while the slot still holds Object
+        T8SDK::ESlateVisibility Original;   // what we replaced (valid when Ours)
+        bool Ours;                          // we set it Hidden
+    };
+    bool m_disableHud = false;
+    std::atomic<bool> m_hudWanted { false };
+    bool m_hudHidden = false;
+    std::vector<PromptWidget> m_promptWidgets;
+    std::unordered_map<T8SDK::UClass*, bool> m_promptClasses; // widget class -> is a button prompt
+    uint32_t m_scanCursor = 0;
+};
+
+// TekkenOverlayCommon::BusinessLayer::PerformanceStages + PerformanceStagesGateway.
+class PerformanceStages : public ModBase {
+public:
+    PerformanceStages(UnrealEngineGateway& engine, TekkenGateway& tekken, void* staticLoadObject);
+    const char* SettingsKey() const override { return "TekkenOverlayCommon::BusinessLayer::PerformanceStages"; }
+    const char* MenuName() const override { return "Performance Tweaks"; }
+    void Load(const YAML::Node& section) override;
+    void Save(YAML::Node section) const override;
+    void DrawSettings() override;
+
+private:
+    void ApplyAtFightStart();
+    UnrealEngineGateway& m_engine;
+    void* m_staticLoadObject;
+    bool m_simplifiedStage = false;
+    bool m_defaultMaterials = false;
+    bool m_disableAllLights = false;
+    bool m_disableClothPhysics = false;
+    bool m_disableEffects = false;
+    bool m_disableCameraShakes = false;
+};
+
+// TekkenOverlayCommon::BusinessLayer::DefaultFontChanger: assets\fonts\ui.ttf at FontSize.
+class DefaultFontChanger : public ModBase {
+public:
+    const char* SettingsKey() const override { return "TekkenOverlayCommon::BusinessLayer::DefaultFontChanger"; }
+    const char* MenuName() const override { return "UI Font"; }
+    void Load(const YAML::Node& section) override;
+    void Save(YAML::Node section) const override;
+    void DrawSettings() override;
+
+    // Render thread, before NewFrame. Returns true if the font atlas was rebuilt.
+    bool ApplyPendingChange();
+
+private:
+    bool m_enabled = false;
+    int m_fontSize = 20;
+    int m_fontSizeInput = 20;
+    bool m_pending = true;
+};
+
+// TekkenOverlayCommon::BusinessLayer::Credits (+ CreditsView with the OLED colour shift).
+class Credits : public ModBase {
+public:
+    explicit Credits(const DisplaySettings& display);
+    const char* SettingsKey() const override { return "TekkenOverlayCommon::BusinessLayer::Credits"; }
+    const char* MenuName() const override { return "Credits"; }
+    void Load(const YAML::Node&) override {}
+    void Save(YAML::Node) const override {}
+    void DrawSettings() override;
+    void DrawWatermark(); // every frame, menu open or not
+
+private:
+    const DisplaySettings& m_display;
+    std::vector<std::string> m_names;
+    std::string m_text;
+    int8_t m_oledColor[3] {};
+    int m_oledFrame = 0;
+};
+
+} // namespace Tekken8Overlay::BusinessLayer
