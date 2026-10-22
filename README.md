@@ -102,15 +102,15 @@ The build stops with an error if a submodule is not at its pinned commit; run
 The rebuild replaces the two binaries of an existing Tekken Overlay installation. It still needs the
 original release's `assets/` folder (fonts and pattern cache) next to the DLL.
 
-1. Copy `zig-out/bin/TekkenOverlay.exe` and `zig-out/bin/Tekken8Overlay.dll` into the overlay's folder,
-   over the original files (keep a backup of those).
-2. Start `TekkenOverlay.exe`, then start Tekken 8.
-3. Press **F1** in the game.
+1. Go to the `zig-out/bin/` folder after building the project. 
+2. Start Tekken 8.
+2. Start `TekkenOverlay.exe`.
+3. Press **F1** in the game and choose your settings.
 
 The overlay logs to `tekken-overlay.log` next to the DLL. Creating an empty file named `fps-diag` there adds
 frame-rate and CPU-cost diagnostics to that log every 5 seconds.
 
-Tested on Linux with Proton. The Windows build has not been run on Windows yet.
+Tested on Linux with Proton. The Windows build should work but has not been run on Windows yet.
 
 ## Differences from the original
 
