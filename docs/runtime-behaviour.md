@@ -83,6 +83,23 @@ comiss [rdi+idx], xmm9   ; value > 0 ? return value : return fallback (xmm6)
 - **The rebuild** (`FPSUnlocker::Apply`, `BasicMods.cpp`) writes the configured FPS every frame from the first
   frame on, which matches the original's observed behaviour.
 
+### 2.3 Precise frame limiter (rebuild-only, default on)
+Letting Unreal limit (`t.MaxFPS`) gives uneven frame times: it sleeps on the game thread for whole
+milliseconds, measured from "now". Under Wine `Sleep` rounds to ~1 ms, so 144 fps comes out as a mix of
+6/7/8 ms frames, and the pacing happens at the start of the game thread's frame instead of at Present.
+With "Precise frame limiter (RTSS-style)" (`UsePreciseFrameLimiter: true`), `Apply` writes 1000 to Unreal's
+cap so it never waits, and `Common/FramePacer` limits to the configured FPS instead:
+- Called from `D3D12RenderingEventDispatcher::BeforePresent`, after the overlay has drawn and immediately
+  before the game's `Present`, on the presenting thread.
+- Fixed schedule: `next += interval`; if a frame is more than one interval late, the schedule restarts from now
+  (no burst of catch-up frames).
+- Sleeps in `Sleep(1)` steps while the remaining time exceeds 1 ms + the measured worst recent `Sleep(1)`
+  overshoot + 0.2 ms, then busy-waits on QueryPerformanceCounter. `timeBeginPeriod(1)` is requested.
+- `tests/frame_pacer_test.cpp` (run by `zig build test`) simulates 0.5–4 ms of random work per frame at 144 fps
+  under Wine: FramePacer averaged 6.944 ms with 0.003 ms stddev; a Sleep-based limiter like Unreal's averaged
+  6.552 ms (152.6 fps, overshooting the target) with 0.295 ms stddev.
+- With `fps-diag`, a `frame pacing` line every 5 s logs average, stddev, 1 % high and max frame time.
+
 ---------------------------------------------------------------------------------------------------
 ## 3. Interpolation (camera, actors, **bones**)
 
@@ -211,7 +228,7 @@ What changed:
 - Engine calls use cached `FunctionRef`s.
 
 The `[fps-diag] overlay CPU cost per rendered frame` line reports the camera, actors, bones, fps-apply and hud
-(Hide Button Prompts) paths in µs.
+(Hide All HUD Elements) paths in µs.
 
 ## 5. Diagnostics build switch (rebuild)
 An empty file `fps-diag` next to the DLL enables `[fps-diag]` lines in `tekken-overlay.log` every 5 s:

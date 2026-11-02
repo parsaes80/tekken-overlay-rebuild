@@ -19,7 +19,7 @@ code, **[L]** likely, **[?]** uncertain.
    |---|---|
    | [`bootstrap.md`](bootstrap.md) | DllMain, init order, D3D12 hooks, ImGui setup, WndProc / F1, settings, unload |
    | [`memory.md`](memory.md) | signature scanner, descriptor grammar, `PatternsCache.yaml` |
-   | [`features.md`](features.md) | every mod: FPS, input lag, FOV, interpolation, show flags, console, display settings, performance tweaks, credits / font; plus the rebuild-only Hide Button Prompts |
+   | [`features.md`](features.md) | every mod: FPS, input lag, FOV, interpolation, show flags, console, display settings, performance tweaks, credits / font; plus the rebuild-only Hide All HUD Elements |
    | [`details.md`](details.md) | exact descriptor table, struct offsets, UObject offsets, ProcessEvent parameter layouts, 60 Hz tick, interpolation constants |
    | [`ui.md`](ui.md) | the original UI: two pages, the group-panel widget, identified ImGui functions, every widget, tooltip and option name, the credits watermark |
 4. **[`re-workflow.md`](re-workflow.md):** the tools and techniques used to reverse engineer the binaries, and

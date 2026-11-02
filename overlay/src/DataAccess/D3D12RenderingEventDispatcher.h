@@ -30,6 +30,7 @@ public:
     void RequestD3D12Uninitialization();
 
     Signal<> Render;        // before the game's Present (overlay draws here)
+    Signal<> BeforePresent; // after Render, immediately before the game's Present (frame limiter)
     Signal<> Uninitialized; // render thread, right before resources are released
 
     // Records the ImGui draw data into the current back buffer and submits it.

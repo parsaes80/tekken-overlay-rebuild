@@ -25,6 +25,7 @@ const overlay_sources = [_][]const u8{
     "BusinessLayer/Interpolation.cpp",
     "BusinessLayer/SettingsManager.cpp",
     "Common/Diagnostics.cpp",
+    "Common/FramePacer.cpp",
     "Common/Paths.cpp",
     "DataAccess/D3D12RenderingEventDispatcher.cpp",
     "DataAccess/GameAddresses.cpp",
@@ -169,7 +170,7 @@ pub fn build(b: *std.Build) void {
     // ---- tests: zig build test ----------------------------------------------------------------
     const test_step = b.step("test", "Build and run the scanner and bone-math tests (via Wine off Windows)");
     const host_is_windows = b.graph.host.result.os.tag == .windows;
-    for ([_][]const u8{ "scanner_test", "transform_math_test" }) |name| {
+    for ([_][]const u8{ "scanner_test", "transform_math_test", "frame_pacer_test" }) |name| {
         const m = ctx.module();
         m.addCSourceFiles(.{ .root = b.path("tests"), .files = &.{b.fmt("{s}.cpp", .{name})}, .flags = &project_cxx_flags });
         m.addIncludePath(b.path("overlay/src"));

@@ -198,20 +198,31 @@ void DisplaySettings::SetPostProcessingVolumesEnabled(bool enabled)
     });
 }
 
-// "Hide Button Prompts" (not in the original overlay): hides the button prompts. A UUserWidget counts as one
-// when its class or any parent class has one of PromptClassWords in its name. That covers the native
-// PolarisUMGButtonHelp / PolarisUMGControlGuide and their Blueprint subclasses (whatever those are
-// named), WBP_UI_HUD_ControlGuide_C in fights and WBP_UI_Guide_ButtonList_C / _Button_C in menus.
+// "Hide All HUD Elements" (not in the original overlay). Tekken's HUD is UMG: the fight HUD
+// (WBP_UI_HUD_* on native PolarisUMGHud*: health, timer, round counter, names, gauges), the
+// ROUND/FIGHT/KO banners (WBP_UI_GameMessage_*), button prompts (PolarisUMGButtonHelp /
+// PolarisUMGControlGuide and their Blueprint subclasses), practice overlays and replay info.
+// A UUserWidget is HUD when its class or a parent class name contains one of HudClassWords, and
+// none of the chain contains one of NotHudWords (menus, options, dialogs, the scene fader stay).
 //
 // Finding them: a slice of GObjects is read every tick (memory reads only, no engine calls), so a
-// full pass takes well under a second and costs a few tens of microseconds per tick. Found widgets
-// are kept by GObjects slot and checked every tick before use (a destroyed widget frees its slot).
-// Every tick each live prompt that is showing is set Hidden, because the game re-shows them.
-// Unticking restores what we replaced. (WidgetBlueprintLibrary::GetAllWidgetsOfClass was tried
-// first; its out-array came back invalid and crashed the game.)
+// full pass (~150k objects) takes well under a second. A widget whose Outer chain already contains
+// a HUD widget is a designer-placed child of it and is not tracked: hiding the outer one hides it,
+// which keeps the per-tick work to the top-level HUD widgets. Tracked widgets are kept by GObjects
+// slot and only touched while the slot still holds them (a destroyed widget frees its slot). Every
+// tick each one that is showing is set Hidden, because the game re-shows them; unticking restores
+// what we replaced. (WidgetBlueprintLibrary::GetAllWidgetsOfClass was tried first; its out-array
+// came back invalid and calling into it crashed the game, so no engine list functions are used.)
 namespace {
-constexpr uint32_t PromptScanSlice = 4096;
-constexpr const char* PromptClassWords[] = { "buttonhelp", "controlguide", "guide_button" };
+constexpr uint32_t HudScanSlice = 4096;
+constexpr int MaxOuterDepth = 16;
+constexpr const char* HudClassWords[] = {
+    "hud",           "gamemessage",    "buttonhelp",     "controlguide", "guide_button",
+    "ragearts",      "matchinfo",      "replayinfo",     "replaycontrol", "combochallenge",
+    "counterpractice", "storyiw",      "suppressiongauge", "wbp_ui_practice_",
+};
+constexpr const char* HudExactNames[] = { "polarisumgpractice" }; // not PolarisUMGPracticeMenu
+constexpr const char* NotHudWords[] = { "menu", "option", "dialog", "fader", "arrowbutton", "wbp_ui_op_" };
 
 bool IsChildOf(const T8SDK::UClass* cls, const T8SDK::UClass* base)
 {
@@ -225,9 +236,45 @@ bool Alive(T8SDK::UObject* object, uint32_t index)
 {
     return T8SDK::ObjectAt(index) == object;
 }
+
+std::string LowerName(const T8SDK::UObject* object)
+{
+    std::string name = T8SDK::GetName(object);
+    for (char& c : name)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return name;
+}
+
+// The class and its parents up to (not including) UserWidget.
+bool ClassIsHud(T8SDK::UClass* cls, const T8SDK::UClass* userWidget)
+{
+    bool hud = false;
+    for (auto* c = cls; c && c != userWidget; c = Field<T8SDK::UClass*>(c, T8SDK::Offsets::SuperStruct)) {
+        const std::string name = LowerName(c);
+        for (const char* word : NotHudWords)
+            if (name.find(word) != std::string::npos)
+                return false;
+        for (const char* word : HudClassWords)
+            hud = hud || name.find(word) != std::string::npos;
+        for (const char* exact : HudExactNames)
+            hud = hud || name == exact;
+    }
+    return hud;
+}
 } // namespace
 
-void DisplaySettings::ScanForButtonPrompts()
+bool DisplaySettings::IsHudClass(T8SDK::UClass* cls, T8SDK::UClass* userWidget)
+{
+    auto [it, isNew] = m_hudClasses.try_emplace(cls, false);
+    if (isNew && IsChildOf(cls, userWidget)) {
+        it->second = ClassIsHud(cls, userWidget);
+        if (Diag::IsEnabled())
+            LOG_F(INFO, "[fps-diag] widget class %s%s", T8SDK::GetName(cls).c_str(), it->second ? " (HUD)" : "");
+    }
+    return it->second;
+}
+
+void DisplaySettings::ScanForHudWidgets()
 {
     T8SDK::UClass* userWidget = T8SDK::FindClass("UserWidget");
     const uint32_t count = T8SDK::ObjectCount();
@@ -235,15 +282,19 @@ void DisplaySettings::ScanForButtonPrompts()
         return;
     T8SDK::UClass* lastClass = nullptr;
     bool lastMatch = false;
-    for (uint32_t n = 0; n < PromptScanSlice; ++n) {
+    for (uint32_t n = 0; n < HudScanSlice; ++n) {
         const uint32_t index = m_scanCursor;
         m_scanCursor = m_scanCursor + 1 < count ? m_scanCursor + 1 : 0;
-        if (m_scanCursor == 0 && Diag::IsEnabled()) { // a full pass is done
-            int hidden = 0;
-            for (const PromptWidget& w : m_promptWidgets)
-                hidden += w.Ours;
-            LOG_F(INFO, "[fps-diag] button prompt scan: %u objects, %zu prompt widgets tracked, %d hidden by us",
-                  count, m_promptWidgets.size(), hidden);
+        if (m_scanCursor == 0 && Diag::IsEnabled()) { // a full pass is done; log at most every 5 s
+            const auto now = std::chrono::steady_clock::now();
+            if (now - m_lastScanLog >= std::chrono::seconds(5)) {
+                m_lastScanLog = now;
+                int hidden = 0;
+                for (const HudWidget& w : m_hudWidgets)
+                    hidden += w.Ours;
+                LOG_F(INFO, "[fps-diag] HUD scan: %u objects, %zu HUD widgets tracked, %d hidden by us, visibility offset %d",
+                      count, m_hudWidgets.size(), hidden, m_visibilityOffset);
+            }
         }
         T8SDK::UObject* object = T8SDK::ObjectAt(index);
         if (!object)
@@ -251,28 +302,23 @@ void DisplaySettings::ScanForButtonPrompts()
         auto* cls = Field<T8SDK::UClass*>(object, T8SDK::Offsets::ClassPrivate);
         if (cls != lastClass) {
             lastClass = cls;
-            auto [it, isNew] = m_promptClasses.try_emplace(cls, false);
-            if (isNew && IsChildOf(cls, userWidget)) {
-                // The class or any parent up to UserWidget.
-                for (auto* c = cls; c && c != userWidget && !it->second;
-                     c = Field<T8SDK::UClass*>(c, T8SDK::Offsets::SuperStruct)) {
-                    std::string name = T8SDK::GetName(c);
-                    for (char& ch : name)
-                        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-                    for (const char* word : PromptClassWords)
-                        it->second = it->second || name.find(word) != std::string::npos;
-                }
-                if (Diag::IsEnabled())
-                    LOG_F(INFO, "[fps-diag] widget class %s%s", T8SDK::GetName(cls).c_str(),
-                          it->second ? " (button prompt)" : "");
-            }
-            lastMatch = it->second;
+            lastMatch = IsHudClass(cls, userWidget);
         }
         if (!lastMatch || (Field<uint32_t>(object, T8SDK::Offsets::ObjectFlags) & 0x10 /*RF_ClassDefaultObject*/))
             continue;
-        if (std::none_of(m_promptWidgets.begin(), m_promptWidgets.end(),
-                         [&](const PromptWidget& w) { return w.Object == object && w.Index == index; }))
-            m_promptWidgets.push_back({ object, index, T8SDK::ESlateVisibility::Visible, false });
+        if (std::any_of(m_hudWidgets.begin(), m_hudWidgets.end(),
+                        [&](const HudWidget& w) { return w.Object == object && w.Index == index; }))
+            continue;
+        // Skip children of another HUD widget (their Outer chain is WidgetTree -> parent UserWidget).
+        bool nested = false;
+        auto* outer = Field<T8SDK::UObject*>(object, T8SDK::Offsets::OuterPrivate);
+        for (int depth = 0; outer && depth < MaxOuterDepth && !nested; ++depth) {
+            auto* outerClass = Field<T8SDK::UClass*>(outer, T8SDK::Offsets::ClassPrivate);
+            nested = outerClass && IsHudClass(outerClass, userWidget);
+            outer = Field<T8SDK::UObject*>(outer, T8SDK::Offsets::OuterPrivate);
+        }
+        if (!nested)
+            m_hudWidgets.push_back({ object, index, T8SDK::ESlateVisibility::Visible, false });
     }
 }
 
@@ -286,35 +332,99 @@ void DisplaySettings::UpdateHud()
 
     if (!wanted) { // turning off: put back what we changed
         int restored = 0;
-        for (const PromptWidget& w : m_promptWidgets)
-            if (w.Ours && Alive(w.Object, w.Index) && T8SDK::GetWidgetVisibility(w.Object) == ESlateVisibility::Hidden) {
+        for (const HudWidget& w : m_hudWidgets)
+            if (w.Ours && Alive(w.Object, w.Index) && ReadVisibility(w.Object) == ESlateVisibility::Hidden) {
                 T8SDK::SetWidgetVisibility(w.Object, w.Original);
                 ++restored;
             }
-        LOG_F(INFO, "Button prompts shown again: restored %d widgets", restored);
-        m_promptWidgets.clear();
-        m_promptClasses.clear(); // classes can unload; start fresh next time
+        LOG_F(INFO, "HUD shown again: restored %d widgets", restored);
+        m_hudWidgets.clear();
+        m_hudClasses.clear(); // classes can unload; start fresh next time
+        m_loggedHudClasses.clear();
         m_hudHidden = false;
         return;
     }
     if (!m_hudHidden) {
         m_hudHidden = true;
         m_scanCursor = 0;
-        LOG_F(INFO, "Hiding button prompts");
+        LOG_F(INFO, "Hiding all HUD elements");
     }
 
-    ScanForButtonPrompts();
-    std::erase_if(m_promptWidgets, [](const PromptWidget& w) { return !Alive(w.Object, w.Index); });
-    for (PromptWidget& w : m_promptWidgets) {
-        const ESlateVisibility visibility = T8SDK::GetWidgetVisibility(w.Object);
+    ScanForHudWidgets();
+    std::erase_if(m_hudWidgets, [](const HudWidget& w) { return !Alive(w.Object, w.Index); });
+    for (HudWidget& w : m_hudWidgets) {
+        const ESlateVisibility visibility = ReadVisibility(w.Object);
         // Collapsed/Hidden already draw nothing; leave the game's own choice alone.
         if (visibility == ESlateVisibility::Collapsed || visibility == ESlateVisibility::Hidden)
             continue;
-        if (!w.Ours)
-            LOG_F(INFO, "Hiding button prompt %s", T8SDK::GetName(Field<T8SDK::UClass*>(w.Object, T8SDK::Offsets::ClassPrivate)).c_str());
+        auto* cls = Field<T8SDK::UClass*>(w.Object, T8SDK::Offsets::ClassPrivate);
+        if (!w.Ours && m_loggedHudClasses.insert(cls).second)
+            LOG_F(INFO, "Hiding HUD widget %s", T8SDK::GetName(cls).c_str());
         w.Original = visibility;
         w.Ours = true;
-        T8SDK::SetWidgetVisibility(w.Object, ESlateVisibility::Hidden);
+        HideWidget(w.Object, visibility);
+    }
+}
+
+// Reads UWidget::Visibility from memory once its offset is known. The first reads are cross-checked
+// against Widget::GetVisibility; any mismatch drops back to the engine call for good.
+T8SDK::ESlateVisibility DisplaySettings::ReadVisibility(T8SDK::UObject* widget)
+{
+    if (m_visibilityOffset < 0)
+        return T8SDK::GetWidgetVisibility(widget);
+    const auto value = Field<T8SDK::ESlateVisibility>(widget, static_cast<uintptr_t>(m_visibilityOffset));
+    if (m_visibilityChecksLeft > 0) {
+        --m_visibilityChecksLeft;
+        const T8SDK::ESlateVisibility actual = T8SDK::GetWidgetVisibility(widget);
+        if (actual != value) {
+            LOG_F(WARNING, "HUD: learned Visibility offset 0x%X read %d, engine says %d; using the engine call",
+                  m_visibilityOffset, static_cast<int>(value), static_cast<int>(actual));
+            m_visibilityOffset = VisibilityOffsetFailed;
+            return actual;
+        }
+    }
+    return value;
+}
+
+// SetVisibility(Hidden). Until the Visibility offset is known, each call also compares the widget's
+// bytes before and after: the offset is a byte that went from the old visibility to Hidden (2) in
+// every widget hidden so far. Three agreeing widgets with exactly one such byte left fix the offset.
+// Reads stay inside the object (its class's PropertiesSize).
+void DisplaySettings::HideWidget(T8SDK::UObject* widget, T8SDK::ESlateVisibility current)
+{
+    using T8SDK::ESlateVisibility;
+    if (m_visibilityOffset != VisibilityOffsetUnknown) {
+        T8SDK::SetWidgetVisibility(widget, ESlateVisibility::Hidden);
+        return;
+    }
+    auto* cls = Field<T8SDK::UClass*>(widget, T8SDK::Offsets::ClassPrivate);
+    const int size = cls ? Field<int32_t>(cls, T8SDK::Offsets::PropertiesSize) : 0;
+    constexpr int First = 0x28; // past the UObjectBase header
+    const int last = std::min(size, 0x800);
+    if (size < 0x30 || size > 0x100000) { // not a plausible object size: just hide it
+        T8SDK::SetWidgetVisibility(widget, ESlateVisibility::Hidden);
+        return;
+    }
+    const auto* bytes = reinterpret_cast<const uint8_t*>(widget);
+    std::vector<uint8_t> before(bytes + First, bytes + last);
+    T8SDK::SetWidgetVisibility(widget, ESlateVisibility::Hidden);
+
+    std::vector<int> changed;
+    for (int o = First; o < last; ++o)
+        if (before[o - First] == static_cast<uint8_t>(current) && bytes[o] == static_cast<uint8_t>(ESlateVisibility::Hidden))
+            changed.push_back(o);
+    if (m_visibilitySamples++ == 0) {
+        m_visibilityCandidates = std::move(changed);
+    } else {
+        std::erase_if(m_visibilityCandidates,
+                      [&](int o) { return std::find(changed.begin(), changed.end(), o) == changed.end(); });
+    }
+    if (m_visibilityCandidates.empty()) {
+        m_visibilityOffset = VisibilityOffsetFailed;
+        LOG_F(WARNING, "HUD: could not learn the Visibility offset; using the engine call");
+    } else if (m_visibilitySamples >= 3 && m_visibilityCandidates.size() == 1) {
+        m_visibilityOffset = m_visibilityCandidates.front();
+        LOG_F(INFO, "HUD: learned UWidget::Visibility offset 0x%X", m_visibilityOffset);
     }
 }
 
@@ -425,9 +535,10 @@ void DisplaySettings::DrawSettings()
     if (ImGui::Checkbox("Disable Other Lights", &m_disableOtherLights))
         SetOtherLightsVisible(!m_disableOtherLights);
     HelpMarker("Disables all other lights(doesn't disable character lights).");
-    if (ImGui::Checkbox("Hide Button Prompts", &m_disableHud))
+    if (ImGui::Checkbox("Hide All HUD Elements", &m_disableHud))
         m_hudWanted = m_disableHud;
-    HelpMarker("Hides the button icons and text shown at the bottom of the screen.");
+    HelpMarker("Hides the game's HUD: health bars, timer, round counter, names, gauges, ROUND/FIGHT/KO banners, "
+               "button prompts, and practice and replay overlays. Menus stay visible.");
     if (ImGui::Checkbox("Custom Character Lighting Color", &m_applyCustomCharacterLightingColor)
         && m_applyCustomCharacterLightingColor)
         ApplyCharacterLightColor();

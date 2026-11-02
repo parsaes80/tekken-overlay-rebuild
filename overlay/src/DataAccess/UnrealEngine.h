@@ -27,6 +27,7 @@ constexpr uintptr_t OuterPrivate = 0x20;
 // UStruct / UField / UFunction / UClass
 constexpr uintptr_t SuperStruct = 0x40;
 constexpr uintptr_t Children = 0x48;
+constexpr uintptr_t PropertiesSize = 0x58; // UStruct: instance size of the class (int32)
 constexpr uintptr_t FieldNext = 0x28;
 constexpr uintptr_t FunctionFlags = 0xB0;
 constexpr uintptr_t ClassCastFlags = 0xD8;
@@ -133,7 +134,7 @@ UObject* SpawnObject(UClass* cls, UObject* outer);
 void SetVisibility(UObject* sceneComponent, bool visible, bool propagate);
 void SetHiddenInGame(UObject* sceneComponent, bool hidden, bool propagate);
 
-// UMG (used by "Hide Button Prompts"; not in the original overlay). Game thread only.
+// UMG (used by "Hide All HUD Elements"; not in the original overlay). Game thread only.
 enum class ESlateVisibility : uint8_t { Visible, Collapsed, Hidden, HitTestInvisible, SelfHitTestInvisible };
 ESlateVisibility GetWidgetVisibility(UObject* widget);
 void SetWidgetVisibility(UObject* widget, ESlateVisibility visibility);

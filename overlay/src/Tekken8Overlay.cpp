@@ -166,6 +166,7 @@ void Tekken8Overlay::FinishInitializingOverlay()
     m_windowProcedure->Install();
 
     m_dispatcher->Render.Connect([this] { RenderFrame(); });
+    m_dispatcher->BeforePresent.Connect([fps] { fps->PaceFrame(); }); // rebuild-only frame limiter
     LOG_F(INFO, "Overlay initialized. Press F1 to open the menu.");
 }
 

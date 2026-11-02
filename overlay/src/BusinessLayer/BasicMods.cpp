@@ -39,15 +39,22 @@ void FPSUnlocker::Load(const YAML::Node& section)
 {
     m_enabled = Get(section, "IsEnabled", true);
     m_fps = m_fpsInput = Get(section, "FPS", 300);
+    m_precise = Get(section, "UsePreciseFrameLimiter", true); // rebuild-only key
 }
 
 void FPSUnlocker::Save(YAML::Node section) const
 {
     section["IsEnabled"] = m_enabled;
     section["FPS"] = m_fps;
+    section["UsePreciseFrameLimiter"] = m_precise.load();
 }
 
 // The game keeps resetting its limit, so it is re-written every frame. No cvar is used.
+// With the precise limiter (rebuild-only, default) Unreal's own cap is only raised out of the way
+// (PreciseEngineCap) and FramePacer limits to m_fps right before Present. Unreal's limiter sleeps on
+// the game thread with millisecond granularity, which gives uneven frame times.
+constexpr float PreciseEngineCap = 1000.0f;
+
 void FPSUnlocker::Apply()
 {
     namespace Diag = TekkenOverlayCommon::Diagnostics;
@@ -58,9 +65,11 @@ void FPSUnlocker::Apply()
         Diag::Fps().Enabled = m_enabled;
         Diag::Fps().TargetFps = m_fps;
     }
+    const bool precise = m_precise.load(std::memory_order_relaxed);
+    m_pacer.SetTargetFps(m_enabled && precise ? static_cast<double>(m_fps) : 0.0);
     if (!m_enabled)
         return;
-    const float fps = static_cast<float>(m_fps);
+    const float fps = precise ? PreciseEngineCap : static_cast<float>(m_fps);
     void* engine = T8SDK::GetEngine();
     if (engine && IsReadable(engine, Offsets::EngineFrameRate + 4)) {
         if (diagnostics) {
@@ -93,6 +102,11 @@ void FPSUnlocker::DrawSettings()
     ImGui::SameLine();
     if (ImGui::Button("Set FPS"))
         m_fps = std::max(m_fpsInput, 1);
+    bool precise = m_precise;
+    if (ImGui::Checkbox("Precise frame limiter (RTSS-style)", &precise))
+        m_precise = precise;
+    HelpMarker("Limits the frame rate right before each frame is shown, on a fixed schedule, like RTSS. Gives "
+               "even frame times. Untick to let the game's own limiter do it (the original overlay's behaviour).");
 }
 
 // ---------------------------------------------------------------------------------------------

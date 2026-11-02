@@ -190,6 +190,7 @@ void D3D12RenderingEventDispatcher::OnPresent(IDXGISwapChain3* swapChain)
         TekkenOverlayCommon::Diagnostics::Fps().Presents++;
         TekkenOverlayCommon::Diagnostics::LogIfDue();
         Render.Emit();
+        BeforePresent.Emit();
     }
 }
 

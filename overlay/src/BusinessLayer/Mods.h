@@ -5,14 +5,17 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <mutex>
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "BusinessLayer/ModBase.h"
 #include "BusinessLayer/TransformMath.h"
+#include "Common/FramePacer.h"
 #include "DataAccess/Gateways.h"
 #include "DataAccess/UnrealEngine.h"
 #include "View/Widgets.h"
@@ -32,10 +35,13 @@ public:
     void Load(const YAML::Node& section) override;
     void Save(YAML::Node section) const override;
     void DrawSettings() override;
+    void PaceFrame() { m_pacer.Wait(); } // presenting thread, right before Present
 
 private:
     void Apply(); // 0x180029580, every rendered frame
     float** m_fpsVariable;
+    TekkenOverlayCommon::FramePacer m_pacer;
+    std::atomic<bool> m_precise { true }; // rebuild-only: limit with m_pacer instead of Unreal's t.MaxFPS
     bool m_enabled = true;
     int m_fps = 300;
     int m_fpsInput = 300;
@@ -190,7 +196,10 @@ private:
     void ApplyCharacterLightColor();
     void SetOtherLightsVisible(bool visible);
     void UpdateHud(); // game thread, every tick
-    void ScanForButtonPrompts();
+    void ScanForHudWidgets();
+    bool IsHudClass(T8SDK::UClass* cls, T8SDK::UClass* userWidget);
+    T8SDK::ESlateVisibility ReadVisibility(T8SDK::UObject* widget);
+    void HideWidget(T8SDK::UObject* widget, T8SDK::ESlateVisibility current);
 
     UnrealEngineGateway& m_engine;
     int m_globalIlluminationQuality = 0;
@@ -209,9 +218,9 @@ private:
     bool m_oledFix = true;
     std::vector<void*> m_hiddenLights;
 
-    // "Hide Button Prompts" (rebuild-only feature): hides the button prompts. m_disableHud is the checkbox;
-    // the game thread mirrors it through m_hudWanted and owns everything below it.
-    struct PromptWidget {
+    // "Hide All HUD Elements" (rebuild-only feature). m_disableHud is the checkbox; the game thread
+    // mirrors it through m_hudWanted and owns everything below it.
+    struct HudWidget {
         T8SDK::UObject* Object;
         uint32_t Index;                     // GObjects slot; the widget is alive while the slot still holds Object
         T8SDK::ESlateVisibility Original;   // what we replaced (valid when Ours)
@@ -220,8 +229,17 @@ private:
     bool m_disableHud = false;
     std::atomic<bool> m_hudWanted { false };
     bool m_hudHidden = false;
-    std::vector<PromptWidget> m_promptWidgets;
-    std::unordered_map<T8SDK::UClass*, bool> m_promptClasses; // widget class -> is a button prompt
+    std::vector<HudWidget> m_hudWidgets;                    // top-level HUD widgets only
+    std::unordered_map<T8SDK::UClass*, bool> m_hudClasses; // widget class -> is HUD
+    std::unordered_set<T8SDK::UClass*> m_loggedHudClasses;  // "Hiding HUD widget" logged once per class
+    std::chrono::steady_clock::time_point m_lastScanLog;
+    // Byte offset of UWidget::Visibility, learned from the first widgets we hide (see HideWidget).
+    // Reading it directly replaces one ProcessEvent call per widget per tick.
+    static constexpr int VisibilityOffsetUnknown = -1, VisibilityOffsetFailed = -2;
+    int m_visibilityOffset = VisibilityOffsetUnknown;
+    std::vector<int> m_visibilityCandidates;
+    int m_visibilitySamples = 0;
+    int m_visibilityChecksLeft = 64; // reads still cross-checked against Widget::GetVisibility
     uint32_t m_scanCursor = 0;
 };
 

@@ -28,6 +28,8 @@ by reverse engineering those binaries using REA; no original source code was ava
 **Frame rate and smoothness**
 - **FPS unlocker:** raises the game's 60 fps cap (to any value, e.g. 144 or 240) while gameplay still runs
   at a fixed 60 Hz, so game speed and frame data are unchanged.
+- **Precise frame limiter** *(new in this rebuild)*: limits the frame rate RTSS-style, right before each frame
+  is shown and on a fixed schedule, for even frame times instead of the game's own jittery limiter.
 - **Interpolation:** the camera, both fighters and every bone of both skeletons are blended between
   60 Hz states, so high frame rates actually look smooth instead of repeating frames.
 
@@ -44,8 +46,9 @@ by reverse engineering those binaries using REA; no original source code was ava
 **Misc**
 - **Network lag:** lock input delay to a fixed number of frames.
 - **Console:** brings back Unreal Engine's `~` console.
-- **Hide Button Prompts** *(new in this rebuild, not in the original)*: hides the button icons and text at
-  the bottom of the screen.
+- **Hide All HUD Elements** *(new in this rebuild, not in the original)*: hides the fight HUD (health bars,
+  timer, round counter, names, gauges), the ROUND / FIGHT / KO banners, button prompts, and practice and replay
+  overlays, leaving only the game itself on screen. Menus stay visible.
 
 Settings are saved to `Tekken8OverlaySettings.yaml` with the same keys as the original, so existing
 settings files keep working.
@@ -125,7 +128,7 @@ Tested on Linux with Proton. The Windows build should work but has not been run 
     every stage.
   - Bone interpolation uses native math instead of a `ProcessEvent` call per bone, which is not safe on
     Unreal's animation worker threads.
-- **Added:** Hide Button Prompts.
+- **Added:** Hide All HUD Elements.
 
 ## Repository layout
 
