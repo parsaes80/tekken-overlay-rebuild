@@ -37,6 +37,11 @@ Tekken8Overlay::Tekken8Overlay(HMODULE module) : m_module(module)
     loguru::add_file(logPath.c_str(), loguru::Append, loguru::Verbosity_MAX);
 
     m_addresses = DataAccess::ResolveGameAddresses();
+    // Loaded at process start (proxy DLL), the game may still be unpacking: retry for up to 30 s.
+    for (int retry = 0; retry < 30 && !m_addresses.CoreResolved(); ++retry) {
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        m_addresses = DataAccess::ResolveGameAddresses();
+    }
     if (!m_addresses.CoreResolved()) {
         // The original's caption pointer lands on a NUL byte, so the caption is empty.
         MessageBoxA(nullptr, "Game changed, now the Overlay has to be updated.", "", 0);

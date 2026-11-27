@@ -158,17 +158,30 @@ pub fn build(b: *std.Build) void {
     for ([_][]const u8{ "d3d12", "dxgi", "d3dcompiler_47", "imm32", "user32", "gdi32", "shell32", "dwmapi", "ole32" }) |lib|
         dll_module.linkSystemLibrary(lib, .{});
     const dll = b.addLibrary(.{ .linkage = .dynamic, .name = "Tekken8Overlay", .root_module = dll_module });
-    b.getInstallStep().dependOn(&b.addInstallArtifact(dll, .{ .implib_dir = .disabled, .pdb_dir = .disabled }).step);
+    // zig-out/bin mirrors the game folder: XINPUT1_3.dll next to the exe, the rest in TekkenOverlay/.
+    const overlay_dir: std.Build.InstallDir = .{ .custom = "bin/TekkenOverlay" };
+    b.getInstallStep().dependOn(&b.addInstallArtifact(dll, .{
+        .dest_dir = .{ .override = overlay_dir },
+        .implib_dir = .disabled,
+        .pdb_dir = .disabled,
+    }).step);
+
+    // ---- XINPUT1_3.dll: proxy that loads the overlay without the injector ---------------------
+    const proxy_module = ctx.module();
+    proxy_module.addCSourceFiles(.{ .root = b.path("proxy"), .files = &.{"xinput_proxy.cpp"}, .flags = &project_cxx_flags });
+    proxy_module.addObjectFile(b.path("proxy/xinput1_3.def")); // fixed export ordinals (the game imports by ordinal)
+    const proxy = b.addLibrary(.{ .linkage = .dynamic, .name = "XINPUT1_3", .root_module = proxy_module });
+    b.getInstallStep().dependOn(&b.addInstallArtifact(proxy, .{ .implib_dir = .disabled, .pdb_dir = .disabled }).step);
 
     // ---- TekkenOverlay.exe (injector) --------------------------------------------------------
     const exe_module = ctx.module();
     exe_module.addCSourceFiles(.{ .root = b.path("injector"), .files = &.{"main.cpp"}, .flags = &project_cxx_flags });
     exe_module.linkSystemLibrary("psapi", .{});
     const exe = b.addExecutable(.{ .name = "TekkenOverlay", .root_module = exe_module });
-    b.getInstallStep().dependOn(&b.addInstallArtifact(exe, .{ .pdb_dir = .disabled }).step);
+    b.getInstallStep().dependOn(&b.addInstallArtifact(exe, .{ .dest_dir = .{ .override = overlay_dir }, .pdb_dir = .disabled }).step);
 
     // ---- tests: zig build test ----------------------------------------------------------------
-    const test_step = b.step("test", "Build and run the scanner and bone-math tests (via Wine off Windows)");
+    const test_step = b.step("test", "Build and run the scanner, math, frame pacer and proxy tests (via Wine off Windows)");
     const host_is_windows = b.graph.host.result.os.tag == .windows;
     for ([_][]const u8{ "scanner_test", "transform_math_test", "frame_pacer_test" }) |name| {
         const m = ctx.module();
@@ -194,6 +207,25 @@ pub fn build(b: *std.Build) void {
         for ([_]*std.Build.Step.Compile{ imgui, imgui_backends, minhook, yaml_cpp, loguru, core, dll, exe }) |c|
             c.step.dependOn(fail);
     }
+
+    // ---- proxy test: a fake game folder with the proxy and a stand-in overlay ------------------
+    const marker_module = ctx.module();
+    marker_module.addCSourceFiles(.{ .root = b.path("tests"), .files = &.{"marker_dll.cpp"}, .flags = &project_cxx_flags });
+    const marker = b.addLibrary(.{ .linkage = .dynamic, .name = "marker", .root_module = marker_module });
+    const proxy_test_module = ctx.module();
+    proxy_test_module.addCSourceFiles(.{ .root = b.path("tests"), .files = &.{"xinput_proxy_test.cpp"}, .flags = &project_cxx_flags });
+    const proxy_test = b.addExecutable(.{ .name = "xinput_proxy_test", .root_module = proxy_test_module });
+    const run_proxy_test = if (host_is_windows) b.addRunArtifact(proxy_test) else blk: {
+        const r = b.addSystemCommand(&.{"wine"});
+        r.addArtifactArg(proxy_test);
+        r.setEnvironmentVariable("WINEDEBUG", "-all");
+        r.setEnvironmentVariable("WINEDLLOVERRIDES", "xinput1_3=n,b"); // the same override Proton needs
+        break :blk r;
+    };
+    run_proxy_test.addArtifactArg(proxy);
+    run_proxy_test.addArtifactArg(marker);
+    run_proxy_test.stdio = .inherit;
+    test_step.dependOn(&run_proxy_test.step);
 
     // ---- UI preview: zig build preview ----------------------------------------------------------
     const preview_module = ctx.module();

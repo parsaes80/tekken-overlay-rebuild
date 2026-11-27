@@ -88,7 +88,7 @@ git clone --recurse-submodules <repo-url>
 ### 2. Build
 
 ```sh
-zig build                    # → zig-out/bin/TekkenOverlay.exe and zig-out/bin/Tekken8Overlay.dll
+zig build                    # → zig-out/bin/XINPUT1_3.dll and zig-out/bin/TekkenOverlay/ (see "Using the build")
 ```
 optional:
 ```sh
@@ -102,16 +102,36 @@ The build stops with an error if a submodule is not at its pinned commit; run
 
 ## Using the build
 
-The rebuild replaces the two binaries of an existing Tekken Overlay installation. It still needs the
-original release's `assets/` folder (fonts and pattern cache) next to the DLL.
+`zig build` lays out `zig-out/bin/` the way it goes into the game:
 
-1. Go to the `zig-out/bin/` folder after building the project. 
-2. Start Tekken 8.
-2. Start `TekkenOverlay.exe`.
-3. Press **F1** in the game and choose your settings.
+```
+zig-out/bin/
+├── XINPUT1_3.dll
+└── TekkenOverlay/
+    ├── Tekken8Overlay.dll
+    └── TekkenOverlay.exe      (optional injector)
+```
 
-The overlay logs to `tekken-overlay.log` next to the DLL. Creating an empty file named `fps-diag` there adds
-frame-rate and CPU-cost diagnostics to that log every 5 seconds.
+1. Copy `XINPUT1_3.dll` and the `TekkenOverlay` folder into the game's exe folder,
+   `TEKKEN 8/Polaris/Binaries/Win64/` (next to `Polaris-Win64-Shipping.exe`).
+2. Copy the original release's `assets/` folder (fonts and pattern cache) into `TekkenOverlay/`.
+3. **Linux / Proton / Steam Deck only:** add this to the game's Steam launch options, so Wine uses the
+   proxy instead of its built-in XInput:
+   ```
+   WINEDLLOVERRIDES="xinput1_3=n,b" %command%
+   ```
+4. Start Tekken 8 and press **F1**.
+
+`XINPUT1_3.dll` is a proxy: the game loads it at startup as its controller library, it passes every XInput
+call on to the real system DLL, and it loads `TekkenOverlay/Tekken8Overlay.dll`. To uninstall, delete
+`XINPUT1_3.dll` and the `TekkenOverlay` folder.
+
+**Without the proxy:** skip `XINPUT1_3.dll` and the launch option, start the game, then run
+`TekkenOverlay/TekkenOverlay.exe` from inside the `TekkenOverlay` folder. Using both is harmless: the
+second copy of the overlay notices the first and unloads itself.
+
+The overlay keeps its settings and `tekken-overlay.log` in `TekkenOverlay/`. Creating an empty file named
+`fps-diag` there adds frame-rate and CPU-cost diagnostics to the log every 5 seconds.
 
 Tested on Linux with Proton. The Windows build should work but has not been run on Windows yet.
 
@@ -135,6 +155,7 @@ Tested on Linux with Proton. The Windows build should work but has not been run 
 | path | contents |
 |---|---|
 | `injector/` | `TekkenOverlay.exe`: process polling, injection, ejection |
+| `proxy/` | `XINPUT1_3.dll`: loads the overlay with the game (no injector) and forwards XInput |
 | `overlay/src/` | `Tekken8Overlay.dll`: startup, D3D12/ImGui hook (`DataAccess/`), the mods (`BusinessLayer/`), the UI (`View/`) |
 | `tests/` | scanner and math tests, UI preview renderer, DLL loader for Wine |
 | `tools/` | signature checker, reverse-engineering helper scripts |

@@ -6,6 +6,7 @@ it. For *what the original does*, see the reverse-engineering notes listed in `d
 ## 1. Layout
 ```
 injector/main.cpp            TekkenOverlay.exe: 1 s process watcher + LoadLibrary injection + Ctrl+C eject (fully reconstructed)
+proxy/                       XINPUT1_3.dll proxy (rebuild-only): forwards XInput by ordinal, loads the overlay at game start
 overlay/src/
   dllmain.cpp                DllMain -> init thread -> make_shared<Tekken8Overlay>          (0x180032800 / 0x180032730)
   Tekken8Overlay.{h,cpp}     composition root: resolve, wait for engine, gateways, D3D12, mods, pages  (0x180038170 / 0x18003bd80)
@@ -48,7 +49,7 @@ and mingw-w64), so Windows binaries build on any host without Visual Studio or t
 
 | command | does |
 |---|---|
-| `zig build` | builds `zig-out/bin/TekkenOverlay.exe` and `zig-out/bin/Tekken8Overlay.dll` (default `-Doptimize=fast`) |
+| `zig build` | builds `zig-out/bin/XINPUT1_3.dll` and `zig-out/bin/TekkenOverlay/{Tekken8Overlay.dll,TekkenOverlay.exe}`, laid out as they go into the game exe folder (default `-Doptimize=fast`) |
 | `zig build test` | builds and runs `scanner_test` and `transform_math_test` (through Wine when not on Windows) |
 | `zig build preview [-Dpreview-settings=<yaml>]` | `ui_preview.exe` under Wine renders `zig-out/preview/preview-{display-settings,misc,engine-show-flags}.png`. Without `-Dpreview-settings` the pages show default settings. Linux/macOS + Wine only. |
 | `zig build -Doptimize=debug` | debug build |
