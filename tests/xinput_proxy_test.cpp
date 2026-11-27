@@ -78,6 +78,14 @@ int main(int argc, char** argv)
     Check(GetProcAddress(proxy, "XInputGetState") == GetProcAddress(proxy, Ordinal(2)), "name and ordinal agree");
     Check(GetProcAddress(proxy, Ordinal(100)) != nullptr, "hidden ordinal 100 (XInputGetStateEx) is exported");
 
+    FreeLibrary(real);
+    if (HMODULE marker = GetModuleHandleW((overlay + L"\\Tekken8Overlay.dll").c_str()))
+        FreeLibrary(marker);
+    FreeLibrary(proxy);
+    for (const wchar_t* file : { L"\\TekkenOverlay\\loaded.txt", L"\\TekkenOverlay\\Tekken8Overlay.dll", L"\\XINPUT1_3.dll" })
+        DeleteFileW((game + file).c_str());
+    Check(RemoveDirectoryW(overlay.c_str()) && RemoveDirectoryW(game.c_str()), "temporary game folder removed");
+
     std::puts(g_failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED");
     return g_failures ? 1 : 0;
 }

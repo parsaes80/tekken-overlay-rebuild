@@ -109,18 +109,21 @@ zig-out/bin/
 ├── XINPUT1_3.dll
 └── TekkenOverlay/
     ├── Tekken8Overlay.dll
-    └── TekkenOverlay.exe      (optional injector)
+    ├── TekkenOverlay.exe      (optional injector)
+    └── assets/                (the overlay saves its pattern cache here)
 ```
 
 1. Copy `XINPUT1_3.dll` and the `TekkenOverlay` folder into the game's exe folder,
    `TEKKEN 8/Polaris/Binaries/Win64/` (next to `Polaris-Win64-Shipping.exe`).
-2. Copy the original release's `assets/` folder (fonts and pattern cache) into `TekkenOverlay/`.
-3. **Linux / Proton / Steam Deck only:** add this to the game's Steam launch options, so Wine uses the
+2. **Linux / Proton / Steam Deck only:** add this to the game's Steam launch options, so Wine uses the
    proxy instead of its built-in XInput:
    ```
    WINEDLLOVERRIDES="xinput1_3=n,b" %command%
    ```
-4. Start Tekken 8 and press **F1**.
+3. Start Tekken 8 and press **F1**.
+
+No other files are needed. The "Font Size" option uses Windows' Segoe UI, or `assets/fonts/ui.ttf` if you
+add one (see `assets/README.md`).
 
 `XINPUT1_3.dll` is a proxy: the game loads it at startup as its controller library, it passes every XInput
 call on to the real system DLL, and it loads `TekkenOverlay/Tekken8Overlay.dll`. To uninstall, delete

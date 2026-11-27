@@ -179,6 +179,7 @@ pub fn build(b: *std.Build) void {
     exe_module.linkSystemLibrary("psapi", .{});
     const exe = b.addExecutable(.{ .name = "TekkenOverlay", .root_module = exe_module });
     b.getInstallStep().dependOn(&b.addInstallArtifact(exe, .{ .dest_dir = .{ .override = overlay_dir }, .pdb_dir = .disabled }).step);
+    b.installDirectory(.{ .source_dir = b.path("assets"), .install_dir = overlay_dir, .install_subdir = "assets" });
 
     // ---- tests: zig build test ----------------------------------------------------------------
     const test_step = b.step("test", "Build and run the scanner, math, frame pacer and proxy tests (via Wine off Windows)");

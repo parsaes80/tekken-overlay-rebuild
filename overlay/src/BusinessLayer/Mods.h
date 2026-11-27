@@ -265,7 +265,7 @@ private:
     bool m_disableCameraShakes = false;
 };
 
-// TekkenOverlayCommon::BusinessLayer::DefaultFontChanger: assets\fonts\ui.ttf at FontSize.
+// TekkenOverlayCommon::BusinessLayer::DefaultFontChanger: assets\fonts\ui.ttf (or Segoe UI) at FontSize.
 class DefaultFontChanger : public ModBase {
 public:
     const char* SettingsKey() const override { return "TekkenOverlayCommon::BusinessLayer::DefaultFontChanger"; }

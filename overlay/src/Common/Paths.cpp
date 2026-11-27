@@ -37,8 +37,16 @@ std::wstring Assets()
             return candidate.wstring();
         directory = directory.parent_path();
     }
-    LOG_F(ERROR, "Failed to find assets folder.");
-    return L"";
+    // None found: create one next to the DLL so the pattern cache can still be saved.
+    const std::filesystem::path created = std::filesystem::path(g_directory) / L"assets";
+    std::error_code error;
+    std::filesystem::create_directories(created, error);
+    if (error) {
+        LOG_F(ERROR, "Failed to find or create the assets folder.");
+        return L"";
+    }
+    LOG_F(WARNING, "No assets folder found; created %s", created.string().c_str());
+    return created.wstring();
 }
 
 std::wstring Settings()

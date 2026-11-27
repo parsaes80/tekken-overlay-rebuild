@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cfloat>
 #include <cmath>
+#include <filesystem>
 #include <random>
 
 #include "BusinessLayer/Mods.h"
@@ -335,12 +336,24 @@ bool DefaultFontChanger::ApplyPendingChange()
     ImGuiIO& io = ImGui::GetIO();
     io.FontDefault = nullptr;
     if (m_enabled) {
-        const std::string path = TekkenOverlayCommon::Paths::Narrow(TekkenOverlayCommon::Paths::Assets())
-                                 + "\\fonts\\ui.ttf";
-        if (ImFont* font = io.Fonts->AddFontFromFileTTF(path.c_str(), static_cast<float>(m_fontSize)))
-            io.FontDefault = font;
-        else
-            LOG_F(WARNING, "Failed to load %s", path.c_str());
+        // assets\fonts\ui.ttf if supplied, else Windows' own Segoe UI (what ui.ttf is), else ImGui's default.
+        char windows[MAX_PATH] = {};
+        GetWindowsDirectoryA(windows, MAX_PATH);
+        const std::string candidates[] = {
+            TekkenOverlayCommon::Paths::Narrow(TekkenOverlayCommon::Paths::Assets()) + "\\fonts\\ui.ttf",
+            std::string(windows) + "\\Fonts\\segoeui.ttf",
+        };
+        for (const std::string& path : candidates) {
+            std::error_code error;
+            if (!std::filesystem::exists(path, error))
+                continue;
+            if (ImFont* font = io.Fonts->AddFontFromFileTTF(path.c_str(), static_cast<float>(m_fontSize))) {
+                io.FontDefault = font;
+                break;
+            }
+        }
+        if (!io.FontDefault)
+            LOG_F(WARNING, "No UI font found (assets\\fonts\\ui.ttf or Segoe UI); keeping ImGui's default font");
     }
     io.Fonts->Build();
     ImGui_ImplDX12_InvalidateDeviceObjects(); // font texture is recreated on the next NewFrame
