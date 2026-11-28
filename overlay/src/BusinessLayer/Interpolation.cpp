@@ -59,6 +59,13 @@ Interpolation::Interpolation(UnrealEngineGateway& engine, TekkenGateway& tekken,
     : m_tekken(tekken)
 {
     tekken.FightStart.Connect([this, &engine] { engine.ExecuteOnGameThread([this] { OnFightStart(); }); });
+    tekken.GameplayStep.Connect([this] { // game thread
+        const auto now = std::chrono::steady_clock::now();
+        if (m_rescan.load(std::memory_order_relaxed) && now - m_lastRescan >= std::chrono::seconds(1)) {
+            m_lastRescan = now;
+            OnFightStart();
+        }
+    });
 
     if (doUpdateCamera)
         m_cameraHook = std::make_shared<CameraHook>(doUpdateCamera,
@@ -82,6 +89,12 @@ Interpolation::Interpolation(UnrealEngineGateway& engine, TekkenGateway& tekken,
                         if (actor != m_characters[i])
                             continue;
                         Track& track = m_characterTracks[i];
+                        if (!CharacterAlive(i)) { // freed; this address now belongs to another object
+                            m_characters[i] = nullptr;
+                            track.Tick = 0;
+                            m_rescan = true;
+                            continue;
+                        }
                         // Sweeps, physics resets and bad values are left to the game; history restarts.
                         if (sweep || teleport == 2 /*ETeleportType::ResetPhysics*/ || !Finite(location)
                             || !Finite(rotation)) {
@@ -112,6 +125,10 @@ Interpolation::Interpolation(UnrealEngineGateway& engine, TekkenGateway& tekken,
                     return;
                 for (size_t i = 0; i < m_meshes.size(); ++i)
                     if (component == m_meshes[i].load()) {
+                        if (!MeshAlive(i, component)) {
+                            m_rescan = true;
+                            return;
+                        }
                         // A step that finished during this evaluation makes the pose belong to neither tick.
                         const auto frame = m_tekken.Visual();
                         if (m_tekken.PlayersValidCached() && frame.Tick == start.Tick) // FUN_180070310
@@ -168,8 +185,20 @@ static void* GetMeshComponent(void* character)
 
 // FUN_180024a10: find both PolarisCharacterActors (side index at +0x7AC), their mesh components,
 // and seed the camera, actor and bone caches with the current state.
+bool Interpolation::CharacterAlive(size_t side) const
+{
+    return m_characters[side] && T8SDK::ObjectAt(m_characterSlots[side]) == m_characters[side];
+}
+
+bool Interpolation::MeshAlive(size_t side, const void* mesh) const
+{
+    return T8SDK::ObjectAt(m_meshSlots[side].load(std::memory_order_relaxed)) == mesh;
+}
+
+// Also runs when a fighter or mesh disappeared mid-match (m_rescan).
 void Interpolation::OnFightStart()
 {
+    m_rescan = false;
     m_camera = {};
     m_characterTracks = {};
     m_characters = {};
@@ -183,7 +212,10 @@ void Interpolation::OnFightStart()
         if (side != 0 && side != 1)
             continue;
         m_characters[side] = actor;
+        m_characterSlots[side] = Field<uint32_t>(actor, Offsets::InternalIndex);
         void* mesh = GetMeshComponent(actor);
+        if (mesh)
+            m_meshSlots[side] = Field<uint32_t>(mesh, Offsets::InternalIndex);
 
         BoneTrack& track = m_boneTracks[side];
         std::lock_guard lock(track.Lock);

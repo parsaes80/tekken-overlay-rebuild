@@ -181,6 +181,12 @@ void Tekken8Overlay::RenderFrame()
     if (!m_imguiReady || !m_mainWindow)
         return;
     m_fontChanger->ApplyPendingChange();
+    // With the menu closed ImGui must not answer WM_SETCURSOR, or it fights the game's hidden cursor.
+    ImGuiIO& io = ImGui::GetIO();
+    if (m_mainWindow->IsVisible())
+        io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
+    else
+        io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
 
     ImGui_ImplDX12_NewFrame();
     ImGui_ImplWin32_NewFrame();

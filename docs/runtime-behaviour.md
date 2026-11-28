@@ -99,6 +99,9 @@ cap so it never waits, and `Common/FramePacer` limits to the configured FPS inst
   under Wine: FramePacer averaged 6.944 ms with 0.003 ms stddev; a Sleep-based limiter like Unreal's averaged
   6.552 ms (152.6 fps, overshooting the target) with 0.295 ms stddev.
 - With `fps-diag`, a `frame pacing` line every 5 s logs average, stddev, 1 % high and max frame time.
+- **Restore (rebuild-only):** the game's own values (the `UEngine+0x9DC` 0x40 bit, `UEngine+0x9E0` and `t.MaxFPS`)
+  are captured before the first write, and again whenever the game writes its own. Unticking "Enable custom
+  FPS" or unloading the overlay puts them back wherever our value is still in place.
 
 ---------------------------------------------------------------------------------------------------
 ## 3. Interpolation (camera, actors, **bones**)

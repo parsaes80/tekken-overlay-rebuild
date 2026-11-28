@@ -31,6 +31,7 @@ using Tekken8Overlay::DataAccess::UnrealEngineGateway;
 class FPSUnlocker : public ModBase {
 public:
     FPSUnlocker(TekkenGateway& tekken, float** fpsVariable);
+    ~FPSUnlocker() override;
     const char* SettingsKey() const override { return "TekkenOverlayCommon::BusinessLayer::FPSUnlocker"; }
     const char* MenuName() const override { return "FPS Unlocker"; }
     void Load(const YAML::Node& section) override;
@@ -40,7 +41,15 @@ public:
 
 private:
     void Apply(); // 0x180029580, every rendered frame
+    void Restore(); // puts back the game's own values wherever ours are still in place
     float** m_fpsVariable;
+    // The game's own frame-rate values, captured before our writes (and whenever the game changes them).
+    struct {
+        bool Applied = false;
+        bool FixedFrameRateFlag = false; // UEngine+0x9DC bit 0x40
+        float EngineFrameRate = 0, MaxFps = 0;
+        float Written = 0;
+    } m_native;
     TekkenOverlayCommon::FramePacer m_pacer;
     std::atomic<bool> m_precise { true }; // rebuild-only: limit with m_pacer instead of Unreal's t.MaxFPS
     bool m_enabled = true;
@@ -115,6 +124,9 @@ private:
     void InterpolateBones(BoneTrack& track, T8SDK::TArray<Transform>& spaceBases, const void* mesh,
                           const void* animation, bool evaluated, TekkenGateway::VisualFrame frame); // FUN_1800244e0
 
+    bool CharacterAlive(size_t side) const;
+    bool MeshAlive(size_t side, const void* mesh) const;
+
     TekkenGateway& m_tekken;
     std::shared_ptr<void> m_cameraHook;
     std::shared_ptr<void> m_actorHook;
@@ -122,9 +134,13 @@ private:
     bool m_enabled = true;
     Track m_camera;
     std::array<void*, 2> m_characters {};
+    std::array<uint32_t, 2> m_characterSlots {}; // GObjects slots: an actor is alive while its slot still holds it
     std::array<Track, 2> m_characterTracks;
     std::array<std::atomic<void*>, 2> m_meshes {}; // character skeletal mesh components (+0x258 / +0x2B8)
+    std::array<std::atomic<uint32_t>, 2> m_meshSlots {};
     std::array<BoneTrack, 2> m_boneTracks;
+    std::atomic<bool> m_rescan { false }; // a fighter or mesh went away: look them up again
+    std::chrono::steady_clock::time_point m_lastRescan;
 };
 
 // Tekken8Overlay::BusinessLayer::EngineFlags: FEngineShowFlags bits + view mode.
@@ -227,6 +243,9 @@ private:
     bool m_hudHidden = false;
     std::vector<HudWidget> m_hudWidgets;                    // top-level HUD widgets only
     std::unordered_map<T8SDK::UClass*, bool> m_hudClasses; // widget class -> is HUD
+    bool m_restoring = false;               // unticked: restores are being verified and retried
+    std::vector<HudWidget> m_pendingRestore; // restores that didn't take effect yet
+    std::chrono::steady_clock::time_point m_restoreStart;
     std::unordered_set<T8SDK::UClass*> m_loggedHudClasses;  // "Hiding HUD widget" logged once per class
     std::chrono::steady_clock::time_point m_lastScanLog;
     // Byte offset of UWidget::Visibility, learned from the first widgets we hide (see HideWidget).

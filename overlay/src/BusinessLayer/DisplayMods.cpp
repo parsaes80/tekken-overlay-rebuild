@@ -96,7 +96,8 @@ DisplaySettings::DisplaySettings(UnrealEngineGateway& engine, TekkenGateway& tek
 {
     // Most of these reset when a map loads, so everything is re-applied at fight start.
     tekken.FightStart.Connect([this] { ApplyAll(); });
-    engine.PostTick.Connect([this] { UpdateHud(); });
+    // Every rendered frame on the game thread, also while the game is paused (the GameMode tick may not run).
+    tekken.Frame.Connect([this](double) { UpdateHud(); });
 }
 
 void DisplaySettings::Load(const YAML::Node& section)
@@ -330,20 +331,53 @@ void DisplaySettings::UpdateHud()
         return;
     Diag::ScopedCost cost(Diag::Cost::Hud);
 
-    if (!wanted) { // turning off: put back what we changed
-        int restored = 0;
-        for (const HudWidget& w : m_hudWidgets)
-            if (w.Ours && Alive(w.Object, w.Index) && ReadVisibility(w.Object) == ESlateVisibility::Hidden) {
-                T8SDK::SetWidgetVisibility(w.Object, w.Original);
-                ++restored;
+    if (!wanted) { // turning off: put back what we changed, checking that each restore took effect
+        const auto now = std::chrono::steady_clock::now();
+        if (!m_restoring) {
+            m_restoring = true;
+            m_restoreStart = now;
+            m_pendingRestore.clear();
+            int restored = 0, changedByGame = 0, gone = 0;
+            for (const HudWidget& w : m_hudWidgets) {
+                if (!w.Ours)
+                    continue;
+                if (!Alive(w.Object, w.Index)) {
+                    ++gone;
+                } else if (ReadVisibility(w.Object) != ESlateVisibility::Hidden) {
+                    ++changedByGame; // the game set its own visibility since; leave it
+                } else {
+                    T8SDK::SetWidgetVisibility(w.Object, w.Original);
+                    if (ReadVisibility(w.Object) == ESlateVisibility::Hidden)
+                        m_pendingRestore.push_back(w);
+                    else
+                        ++restored;
+                }
             }
-        LOG_F(INFO, "HUD shown again: restored %d widgets", restored);
+            LOG_F(INFO, "HUD shown again: restored %d widgets, %d changed by the game, %d gone, %zu to retry", restored,
+                  changedByGame, gone, m_pendingRestore.size());
+        } else {
+            std::erase_if(m_pendingRestore, [this](const HudWidget& w) {
+                if (!Alive(w.Object, w.Index) || ReadVisibility(w.Object) != ESlateVisibility::Hidden)
+                    return true;
+                T8SDK::SetWidgetVisibility(w.Object, w.Original);
+                return ReadVisibility(w.Object) != ESlateVisibility::Hidden;
+            });
+        }
+        if (!m_pendingRestore.empty() && now - m_restoreStart < std::chrono::seconds(2))
+            return;
+        for (const HudWidget& w : m_pendingRestore)
+            LOG_F(WARNING, "HUD widget %s stayed hidden after restoring",
+                  T8SDK::GetName(Field<T8SDK::UClass*>(w.Object, T8SDK::Offsets::ClassPrivate)).c_str());
+        m_pendingRestore.clear();
         m_hudWidgets.clear();
         m_hudClasses.clear(); // classes can unload; start fresh next time
         m_loggedHudClasses.clear();
         m_hudHidden = false;
+        m_restoring = false;
         return;
     }
+    m_restoring = false; // ticked again while restoring: hide everything as before
+    m_pendingRestore.clear();
     if (!m_hudHidden) {
         m_hudHidden = true;
         m_scanCursor = 0;

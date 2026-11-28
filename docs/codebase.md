@@ -153,6 +153,10 @@ Every `Hook<Sig, Id>` instantiation owns one static trampoline, so each Sig+Id p
 
 ## 9. Deliberate deviations from the original
 - **Bones:** blended with native `TLerp` instead of the per-bone ProcessEvent call, which isn't thread-safe.
+- **Cursor:** while the menu is closed, `ImGuiConfigFlags_NoMouseCursorChange` is set, so ImGui doesn't answer
+  `WM_SETCURSOR` and flip the game's hidden cursor on every mouse move (the original does).
+- **Fighter identity:** fighters and their meshes are kept with their GObjects slot and checked before every use;
+  a fighter that went away triggers a fresh lookup (at most once a second).
 - **Interpolation timing and guards:** one `{tick, alpha}` per frame from the gameplay clock instead of
   per-call wall-clock alpha, and history restarts on gaps, teleports, camera cuts and mesh changes
   (`runtime-behaviour.md` §3.3).

@@ -56,6 +56,11 @@ void FPSUnlocker::Save(YAML::Node section) const
 // the game thread with millisecond granularity, which gives uneven frame times.
 constexpr float PreciseEngineCap = 1000.0f;
 
+FPSUnlocker::~FPSUnlocker()
+{
+    Restore();
+}
+
 void FPSUnlocker::Apply()
 {
     namespace Diag = TekkenOverlayCommon::Diagnostics;
@@ -68,18 +73,27 @@ void FPSUnlocker::Apply()
     }
     const bool precise = m_precise.load(std::memory_order_relaxed);
     m_pacer.SetTargetFps(m_enabled && precise ? static_cast<double>(m_fps) : 0.0);
-    if (!m_enabled)
+    if (!m_enabled) {
+        if (m_native.Applied)
+            Restore();
         return;
+    }
     const float fps = precise ? PreciseEngineCap : static_cast<float>(m_fps);
     void* engine = T8SDK::GetEngine();
     if (engine && IsReadable(engine, Offsets::EngineFrameRate + 4)) {
+        auto& flags = T8SDK::Field<uint8_t>(engine, Offsets::EngineFrameRateFlags);
+        auto& frameRate = T8SDK::Field<float>(engine, Offsets::EngineFrameRate);
         if (diagnostics) {
-            Diag::Fps().EngineFlags = T8SDK::Field<uint8_t>(engine, Offsets::EngineFrameRateFlags);
-            Diag::Fps().EngineFloat = T8SDK::Field<float>(engine, Offsets::EngineFrameRate);
+            Diag::Fps().EngineFlags = flags;
+            Diag::Fps().EngineFloat = frameRate;
             Diag::Fps().EngineWritten++;
         }
-        T8SDK::Field<uint8_t>(engine, Offsets::EngineFrameRateFlags) &= ~0x40;
-        T8SDK::Field<float>(engine, Offsets::EngineFrameRate) = fps;
+        if (!m_native.Applied || (flags & 0x40)) // a set bit can only be the game's
+            m_native.FixedFrameRateFlag = (flags & 0x40) != 0;
+        if (!m_native.Applied || frameRate != m_native.Written)
+            m_native.EngineFrameRate = frameRate;
+        flags &= ~0x40;
+        frameRate = fps;
     }
     if (m_fpsVariable && IsReadable(m_fpsVariable, 8) && IsReadable(*m_fpsVariable, 8)) {
         if (diagnostics) {
@@ -87,8 +101,29 @@ void FPSUnlocker::Apply()
             Diag::Fps().MaxFpsRenderThread = (*m_fpsVariable)[1];
             Diag::Fps().FpsWritten++;
         }
+        if (!m_native.Applied || **m_fpsVariable != m_native.Written)
+            m_native.MaxFps = **m_fpsVariable;
         **m_fpsVariable = fps;
     }
+    m_native.Written = fps;
+    m_native.Applied = true;
+}
+
+void FPSUnlocker::Restore()
+{
+    if (!m_native.Applied)
+        return;
+    m_native.Applied = false;
+    void* engine = T8SDK::GetEngine();
+    if (engine && IsReadable(engine, Offsets::EngineFrameRate + 4)) {
+        if (m_native.FixedFrameRateFlag)
+            T8SDK::Field<uint8_t>(engine, Offsets::EngineFrameRateFlags) |= 0x40;
+        if (T8SDK::Field<float>(engine, Offsets::EngineFrameRate) == m_native.Written)
+            T8SDK::Field<float>(engine, Offsets::EngineFrameRate) = m_native.EngineFrameRate;
+    }
+    if (m_fpsVariable && IsReadable(m_fpsVariable, 8) && IsReadable(*m_fpsVariable, 8) && **m_fpsVariable == m_native.Written)
+        **m_fpsVariable = m_native.MaxFps;
+    LOG_F(INFO, "FPS unlocker off: restored the game's frame-rate cap (t.MaxFPS %.1f)", m_native.MaxFps);
 }
 
 // FPSUnlockerView (0x18007a890)
