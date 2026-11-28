@@ -166,8 +166,28 @@ The rebuild therefore does the TLerp math natively in `BusinessLayer/TransformMa
 - alpha ≤ 1e-5 → A; alpha ≥ 1−1e-5 → B
 
 `tests/transform_math_test.cpp` covers the endpoints, a 45° midpoint, normalisation and q/−q. Each bone track
-has a mutex because fight-start seeding (game thread) and blending (workers) can overlap. In game, the
+has a mutex because the fight-start reset (game thread) and blending (workers) can overlap. In game, the
 animations look smooth at high frame rates.
+
+### 3.3 Rebuild deviation: frame-consistent alpha and history guards
+The original's alpha is wall-clock time since the last step, computed separately by each hook. Hooks run at
+different moments of a frame (and bones on worker threads), so the camera, fighters and skeletons rendered
+slightly different instants, and the leftover time varied frame to frame (judder).
+
+The rebuild instead:
+- **Publishes one `{tick, alpha}` per frame** from the Tekken tick hook (`TekkenGateway::Visual()`, one 64-bit
+  atomic). `tick` counts gameplay steps; alpha is the accumulator's leftover time ÷ step, and 1 while a step
+  runs (transforms written inside a step are its end state).
+- **Blends only consecutive ticks** (`BusinessLayer/InterpolationHistory.h`). After a gap, the real state is
+  shown and the history restarts.
+- **Restarts instead of blending** when a fighter or the camera moves over 2 m or turns over 45° in one tick
+  (round resets, camera cuts), on sweep or `ResetPhysics` moves, on non-finite values, and when a skeleton's
+  mesh, animation instance or bone count changes. A pose whose evaluation spanned a step is not used.
+- **Caps the first frame of a new world at one step**, so loading time can't run a burst of catch-up steps.
+  The tick counter also skips ahead, restarting every history.
+
+`tests/interpolation_test.cpp` covers these rules. The ideas follow the open-source Tekken8FpsUnlocker
+(github.com/verqi0n/Tekken8FpsUnlocker); the code here is written independently.
 
 ---------------------------------------------------------------------------------------------------
 ## 4. When display/graphics settings are applied (original)

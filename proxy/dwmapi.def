@@ -1,0 +1,110 @@
+LIBRARY dwmapi
+EXPORTS
+    DwmpDxGetWindowSharedSurface               @100
+    DwmpDxUpdateWindowSharedSurface            @101
+    DwmEnableComposition                       @102
+    DwmapiOrdinal103                           @103 NONAME
+    DwmapiOrdinal104                           @104 NONAME
+    DwmapiOrdinal105                           @105 NONAME
+    DwmapiOrdinal106                           @106 NONAME
+    DwmapiOrdinal107                           @107 NONAME
+    DwmapiOrdinal108                           @108 NONAME
+    DwmapiOrdinal109                           @109 NONAME
+    DwmapiOrdinal110                           @110 NONAME
+    DwmAttachMilContent                        @111
+    DwmapiOrdinal112                           @112 NONAME
+    DwmapiOrdinal113                           @113 NONAME
+    DwmapiOrdinal114                           @114 NONAME
+    DwmapiOrdinal115                           @115 NONAME
+    DwmDefWindowProc                           @116
+    DwmDetachMilContent                        @117
+    DwmapiOrdinal118                           @118 NONAME
+    DwmapiOrdinal119                           @119 NONAME
+    DwmapiOrdinal120                           @120 NONAME
+    DwmapiOrdinal121                           @121 NONAME
+    DwmEnableBlurBehindWindow                  @122
+    DwmEnableMMCSS                             @123
+    DwmapiOrdinal124                           @124 NONAME
+    DwmpDxBindSwapChain                        @125
+    DwmpDxUnbindSwapChain                      @126
+    DwmapiOrdinal127                           @127 NONAME
+    DwmpDxgiIsThreadDesktopComposited          @128
+    DwmapiOrdinal129                           @129 NONAME
+    DwmapiOrdinal130                           @130 NONAME
+    DwmapiOrdinal131                           @131 NONAME
+    DwmapiOrdinal132                           @132 NONAME
+    DwmpDxUpdateWindowRedirectionBltSurface    @133
+    DwmapiOrdinal134                           @134 NONAME
+    DwmpRenderFlick                            @135
+    DwmpAllocateSecurityDescriptor             @136
+    DwmpFreeSecurityDescriptor                 @137
+    DwmapiOrdinal138                           @138 NONAME
+    DwmapiOrdinal139                           @139 NONAME
+    DwmapiOrdinal140                           @140 NONAME
+    DwmapiOrdinal141                           @141 NONAME
+    DwmapiOrdinal142                           @142 NONAME
+    DwmpEnableDDASupport                       @143
+    DwmapiOrdinal144                           @144 NONAME
+    DwmapiOrdinal145                           @145 NONAME
+    DwmapiOrdinal146                           @146 NONAME
+    DwmapiOrdinal147                           @147 NONAME
+    DwmapiOrdinal148                           @148 NONAME
+    DwmExtendFrameIntoClientArea               @149
+    DwmapiOrdinal150                           @150 NONAME
+    DwmapiOrdinal151                           @151 NONAME
+    DwmapiOrdinal152                           @152 NONAME
+    DwmapiOrdinal153                           @153 NONAME
+    DwmapiOrdinal154                           @154 NONAME
+    DwmapiOrdinal155                           @155 NONAME
+    DwmTetherTextContact                       @156
+    DwmapiOrdinal157                           @157 NONAME
+    DwmapiOrdinal158                           @158 NONAME
+    DwmapiOrdinal159                           @159 NONAME
+    DwmapiOrdinal160                           @160 NONAME
+    DwmapiOrdinal161                           @161 NONAME
+    DwmapiOrdinal162                           @162 NONAME
+    DwmapiOrdinal163                           @163 NONAME
+    DwmapiOrdinal164                           @164 NONAME
+    DwmFlush                                   @165
+    DwmGetColorizationColor                    @166
+    DwmGetCompositionTimingInfo                @167
+    DwmGetGraphicsStreamClient                 @168
+    DwmGetGraphicsStreamTransformHint          @169
+    DwmGetTransportAttributes                  @170
+    DwmGetWindowAttribute                      @171
+    DwmInvalidateIconicBitmaps                 @172
+    DwmIsCompositionEnabled                    @173
+    DwmModifyPreviousDxFrameDuration           @174
+    DwmQueryThumbnailSourceSize                @175
+    DwmRegisterThumbnail                       @176
+    DwmSetDxFrameDuration                      @177
+    DwmSetIconicLivePreviewBitmap              @178
+    DwmSetIconicThumbnail                      @179
+    DwmSetPresentParameters                    @180
+    DwmSetWindowAttribute                      @181
+    DwmUnregisterThumbnail                     @182
+    DwmUpdateThumbnailProperties               @183
+    DwmapiOrdinal184                           @184 NONAME
+    DwmapiOrdinal185                           @185 NONAME
+    DwmapiOrdinal186                           @186 NONAME
+    DwmapiOrdinal187                           @187 NONAME
+    DwmapiOrdinal188                           @188 NONAME
+    DwmapiOrdinal189                           @189 NONAME
+    DwmapiOrdinal190                           @190 NONAME
+    DwmapiOrdinal191                           @191 NONAME
+    DwmapiOrdinal192                           @192 NONAME
+    DwmapiOrdinal193                           @193 NONAME
+    DwmapiOrdinal194                           @194 NONAME
+    DwmapiOrdinal195                           @195 NONAME
+    DwmapiOrdinal196                           @196 NONAME
+    DwmapiOrdinal197                           @197 NONAME
+    DwmapiOrdinal198                           @198 NONAME
+    DwmapiOrdinal199                           @199 NONAME
+    DwmGetUnmetTabRequirements                 @200
+    DwmRenderGesture                           @201
+    DwmShowContact                             @202
+    DwmTetherContact                           @203
+    DwmTransitionOwnedWindow                   @204
+    DwmpGetColorizationParameters              @205
+    DwmpSetColorizationParameters              @206
+    DwmpUpdateProxyWindowForCapture            @207

@@ -54,8 +54,13 @@ public:
     bool PlayersValidCached() const { return m_playersValidCached.load(std::memory_order_relaxed); }
     ~TekkenGateway();
 
-    // 0..1 position between the last two gameplay steps (Interpolation alpha).
-    float StepAlpha() const;
+    // What every interpolation hook renders this frame: Tick counts gameplay steps (0 = none yet) and
+    // Alpha is the 0..1 position between ticks Tick-1 and Tick (1 while a step is running).
+    struct VisualFrame {
+        uint32_t Tick = 0;
+        float Alpha = 1.0f;
+    };
+    VisualFrame Visual() const;
 
     TekkenOverlayCommon::Signal<> FightStart;
     TekkenOverlayCommon::Signal<> GameplayStep;
@@ -67,7 +72,10 @@ private:
     std::atomic<bool> m_playersValidCached { false };
     float m_speed = 1.0f;  // +0x58
     bool m_active = true;  // +0x38
-    std::chrono::steady_clock::time_point m_lastStep = std::chrono::steady_clock::now(); // +0x148
+    void Publish(float alpha);
+    uint32_t m_tick = 0;
+    std::atomic<uint64_t> m_visual { 0 }; // Tick in the high half, Alpha's bits in the low half
+    const void* m_world = nullptr;
     std::shared_ptr<void> m_tickHook;
     std::shared_ptr<void> m_fightStartHook;
 };

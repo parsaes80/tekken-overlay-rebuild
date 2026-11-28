@@ -1,4 +1,4 @@
-// Stand-in overlay for xinput_proxy_test: writes "loaded.txt" next to itself when loaded.
+// Stand-in overlay for dwmapi_proxy_test: writes "loaded.txt" next to itself when loaded.
 
 #include <windows.h>
 

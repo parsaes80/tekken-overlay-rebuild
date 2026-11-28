@@ -1,11 +1,9 @@
 // Tekken8Overlay::BusinessLayer::Interpolation (ctor 0x180058d00 -> 0x1800231d0).
 //
-// Gameplay runs in fixed 60 Hz steps (TekkenGateway). When rendering faster, the camera and
-// both characters would only move every few frames. Every step the mod shifts
-// previous <- target <- (state the game just produced) and each rendered frame shows
-// Lerp(previous, target, alpha), alpha = time since the last step * 60 (clamped to 0..1).
-// The picture therefore lags the simulation by at most one step (interpolation, not
-// extrapolation). Three things are interpolated, exactly as in the original:
+// Gameplay runs in fixed 60 Hz steps (TekkenGateway). Each hook records the state of the latest tick
+// and shows Lerp(previous tick, latest tick, alpha), where alpha is the game clock's leftover time,
+// published once per frame so every thread renders the same instant (rules: InterpolationHistory.h).
+// The original used wall-clock time since the last step, computed per call. Hooks, as in the original:
 //   camera POV       APlayerCameraManager::DoUpdateCamera post-hook        (0x180023e90)
 //   actor transform  AActor::SetActorLocationAndRotation replacement      (0x180024140)
 //   skeleton pose    USkeletalMeshComponent::PerformAnimationProcessing    (0x180024480 -> 0x1800244e0)
@@ -51,28 +49,8 @@ using BoneHook = Hook<void(void* component, void* skeletalMesh, void* animInstan
                            FVector* rootBoneTranslation, void* curve, void* attributes),
                       3>;
 
-// USkinnedMeshComponent component-space transform array the original seeds the bone caches from.
-constexpr uintptr_t MeshComponentSpaceTransforms = 0x950;
-
-void Shift(Interpolation::Track& track, const FVector& location, const FRotator& rotation)
-{
-    if (!track.Valid) {
-        track.PreviousLocation = track.TargetLocation = location;
-        track.PreviousRotation = track.TargetRotation = rotation;
-        track.Valid = true;
-    } else {
-        track.PreviousLocation = track.TargetLocation;
-        track.PreviousRotation = track.TargetRotation;
-        track.TargetLocation = location;
-        track.TargetRotation = rotation;
-    }
-    track.NewStep = false;
-}
-
-void CopyFrom(const T8SDK::TArray<Transform>& source, std::vector<Transform>& destination) // FUN_180023090
-{
-    destination.assign(source.Data, source.Data + std::max(source.Num, 0));
-}
+using InterpolationHistory::Finite;
+using InterpolationHistory::Sample;
 
 } // namespace
 
@@ -81,13 +59,6 @@ Interpolation::Interpolation(UnrealEngineGateway& engine, TekkenGateway& tekken,
     : m_tekken(tekken)
 {
     tekken.FightStart.Connect([this, &engine] { engine.ExecuteOnGameThread([this] { OnFightStart(); }); });
-    tekken.GameplayStep.Connect([this] { // 0x180024c80
-        m_camera.NewStep = true;
-        for (Track& track : m_characterTracks)
-            track.NewStep = true;
-        for (BoneTrack& track : m_boneTracks)
-            track.NewStep = true;
-    });
 
     if (doUpdateCamera)
         m_cameraHook = std::make_shared<CameraHook>(doUpdateCamera,
@@ -106,15 +77,18 @@ Interpolation::Interpolation(UnrealEngineGateway& engine, TekkenGateway& tekken,
                    uint8_t teleport) {
                 {
                     Diag::ScopedCost cost(Diag::Cost::Actors); // overlay work only, not the game's original
-                    for (size_t i = 0; m_enabled && i < m_characters.size(); ++i) {
+                    const auto frame = m_tekken.Visual();
+                    for (size_t i = 0; m_enabled && frame.Tick != 0 && i < m_characters.size(); ++i) {
                         if (actor != m_characters[i])
                             continue;
                         Track& track = m_characterTracks[i];
-                        if (track.NewStep || !track.Valid)
-                            Shift(track, location, rotation);
-                        const float alpha = m_tekken.StepAlpha();
-                        location = T8SDK::VLerp(track.PreviousLocation, track.TargetLocation, alpha);
-                        rotation = T8SDK::RLerp(track.PreviousRotation, track.TargetRotation, alpha, true);
+                        // Sweeps, physics resets and bad values are left to the game; history restarts.
+                        if (sweep || teleport == 2 /*ETeleportType::ResetPhysics*/ || !Finite(location)
+                            || !Finite(rotation)) {
+                            track.Tick = 0;
+                            continue;
+                        }
+                        Sample(track, frame, location, rotation);
                         if (Diag::IsEnabled())
                             Diag::Fps().ActorInterpolations++;
                     }
@@ -129,6 +103,7 @@ Interpolation::Interpolation(UnrealEngineGateway& engine, TekkenGateway& tekken,
             [this](BoneHook::Function original, void* component, void* mesh, void* anim, bool evaluate,
                    T8SDK::TArray<Transform>* spaceBases, T8SDK::TArray<Transform>* boneSpace, FVector* root,
                    void* curve, void* attributes) {
+                const auto start = m_tekken.Visual();
                 original(component, mesh, anim, evaluate, spaceBases, boneSpace, root, curve, attributes);
                 if (Diag::IsEnabled())
                     Diag::Fps().BoneHookCalls++;
@@ -137,8 +112,10 @@ Interpolation::Interpolation(UnrealEngineGateway& engine, TekkenGateway& tekken,
                     return;
                 for (size_t i = 0; i < m_meshes.size(); ++i)
                     if (component == m_meshes[i].load()) {
-                        if (m_tekken.PlayersValidCached()) // FUN_180070310 (refreshed every gameplay step)
-                            InterpolateBones(m_boneTracks[i], *spaceBases);
+                        // A step that finished during this evaluation makes the pose belong to neither tick.
+                        const auto frame = m_tekken.Visual();
+                        if (m_tekken.PlayersValidCached() && frame.Tick == start.Tick) // FUN_180070310
+                            InterpolateBones(m_boneTracks[i], *spaceBases, mesh, anim, evaluate, frame);
                         return;
                     }
             });
@@ -151,11 +128,12 @@ void Interpolation::InterpolateCamera(void* manager)
         return;
     FVector& location = Field<FVector>(manager, Offsets::CameraCachePOVLocation);
     FRotator& rotation = Field<FRotator>(manager, Offsets::CameraCachePOVRotation);
-    if (m_camera.NewStep || !m_camera.Valid)
-        Shift(m_camera, location, rotation);
-    const float alpha = m_tekken.StepAlpha();
-    location = T8SDK::VLerp(m_camera.PreviousLocation, m_camera.TargetLocation, alpha);
-    rotation = T8SDK::RLerp(m_camera.PreviousRotation, m_camera.TargetRotation, alpha, true);
+    const auto frame = m_tekken.Visual();
+    if (frame.Tick == 0 || !Finite(location) || !Finite(rotation)) {
+        m_camera.Tick = 0;
+        return;
+    }
+    Sample(m_camera, frame, location, rotation);
     if (Diag::IsEnabled())
         Diag::Fps().CameraInterpolations++;
 }
@@ -163,28 +141,15 @@ void Interpolation::InterpolateCamera(void* manager)
 // FUN_1800244e0: resize the caches to the bone count; on a new 60 Hz step shift
 // previous <- target <- engine pose; then write TLerp(previous, target, alpha) for every bone
 // back into the engine's component-space array.
-void Interpolation::InterpolateBones(BoneTrack& track, T8SDK::TArray<Transform>& spaceBases)
+void Interpolation::InterpolateBones(BoneTrack& track, T8SDK::TArray<Transform>& spaceBases, const void* mesh,
+                                     const void* animation, bool evaluated, TekkenGateway::VisualFrame frame)
 {
     const int count = spaceBases.Num;
     if (count <= 0 || !spaceBases.Data || !IsReadable(spaceBases.Data, count * sizeof(Transform)))
         return;
-
     std::lock_guard lock(track.Lock);
-    track.Previous.resize(count, Transform {});
-    track.Target.resize(count, Transform {});
-    track.Output.resize(count, Transform {});
-
-    if (track.NewStep.exchange(false)) {
-        track.Previous = track.Target;
-        CopyFrom(spaceBases, track.Target);
-    }
-
-    const float alpha = m_tekken.StepAlpha();
-    for (int i = 0; i < count; ++i) {
-        TLerp(track.Previous[i], track.Target[i], alpha, track.Output[i]);
-        spaceBases.Data[i] = track.Output[i];
-    }
-    if (Diag::IsEnabled()) {
+    if (InterpolationHistory::UpdatePose(track.History, spaceBases.Data, count, mesh, animation, evaluated, frame)
+        && Diag::IsEnabled()) {
         Diag::Fps().BoneBlends++;
         Diag::Fps().BoneCount = count;
     }
@@ -222,25 +187,12 @@ void Interpolation::OnFightStart()
 
         BoneTrack& track = m_boneTracks[side];
         std::lock_guard lock(track.Lock);
-        track.NewStep = false;
-        track.Previous.clear();
-        track.Target.clear();
-        track.Output.clear();
-        if (mesh && IsReadable(mesh, MeshComponentSpaceTransforms + sizeof(T8SDK::TArray<Transform>))) {
-            const auto& transforms = Field<T8SDK::TArray<Transform>>(mesh, MeshComponentSpaceTransforms);
-            if (transforms.Data && transforms.Num > 0
-                && IsReadable(transforms.Data, transforms.Num * sizeof(Transform))) {
-                CopyFrom(transforms, track.Previous);
-                CopyFrom(transforms, track.Target);
-                CopyFrom(transforms, track.Output);
-            }
-        }
+        track.History = {}; // the first fresh pose restarts the history
         m_meshes[side] = mesh;
     }
     if (Diag::IsEnabled())
-        LOG_F(INFO, "[fps-diag] fight start: P1 actor %p mesh %p (%zu bones), P2 actor %p mesh %p (%zu bones)",
-              m_characters[0], m_meshes[0].load(), m_boneTracks[0].Target.size(), m_characters[1],
-              m_meshes[1].load(), m_boneTracks[1].Target.size());
+        LOG_F(INFO, "[fps-diag] fight start: P1 actor %p mesh %p, P2 actor %p mesh %p", m_characters[0],
+              m_meshes[0].load(), m_characters[1], m_meshes[1].load());
 }
 
 void Interpolation::Load(const YAML::Node& section)

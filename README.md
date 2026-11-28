@@ -22,7 +22,8 @@ by reverse engineering those binaries using REA; no original source code was ava
 
 ## What the overlay does
 
-`TekkenOverlay.exe` waits for Tekken 8 to start and injects `Tekken8Overlay.dll` into it. Inside the game,
+`dwmapi.dll` loads `Tekken8Overlay.dll` together with Tekken 8 (the optional injector, `TekkenOverlay.exe`,
+can inject it instead, like the original). Inside the game,
 **F1** opens a Settings window:
 
 **Frame rate and smoothness**
@@ -88,12 +89,13 @@ git clone --recurse-submodules <repo-url>
 ### 2. Build
 
 ```sh
-zig build                    # → zig-out/bin/XINPUT1_3.dll and zig-out/bin/TekkenOverlay/ (see "Using the build")
+zig build                    # → zig-out/bin/dwmapi.dll and zig-out/bin/TekkenOverlay/ (see "Using the build")
 ```
 optional:
 ```sh
 zig build test               # scanner and math tests (run through Wine when not on Windows)
 zig build preview            # render the Settings window to zig-out/preview/*.png (Linux + Wine)
+zig build -Dinjector         # also build the optional injector, TekkenOverlay/TekkenOverlay.exe
 zig build -Doptimize=debug   # debug build (default is fast)
 ```
 
@@ -106,31 +108,32 @@ The build stops with an error if a submodule is not at its pinned commit; run
 
 ```
 zig-out/bin/
-├── XINPUT1_3.dll
+├── dwmapi.dll
 └── TekkenOverlay/
     ├── Tekken8Overlay.dll
-    ├── TekkenOverlay.exe      (optional injector)
+    ├── TekkenOverlay.exe      (only with -Dinjector)
     └── assets/                (the overlay saves its pattern cache here)
 ```
 
-1. Copy `XINPUT1_3.dll` and the `TekkenOverlay` folder into the game's exe folder,
+1. Copy `dwmapi.dll` and the `TekkenOverlay` folder into the game's exe folder,
    `TEKKEN 8/Polaris/Binaries/Win64/` (next to `Polaris-Win64-Shipping.exe`).
 2. **Linux / Proton / Steam Deck only:** add this to the game's Steam launch options, so Wine uses the
-   proxy instead of its built-in XInput:
+   proxy instead of its built-in dwmapi:
    ```
-   WINEDLLOVERRIDES="xinput1_3=n,b" %command%
+   WINEDLLOVERRIDES="dwmapi=n,b" %command%
    ```
 3. Start Tekken 8 and press **F1**.
 
 No other files are needed. The "Font Size" option uses Windows' Segoe UI, or `assets/fonts/ui.ttf` if you
 add one (see `assets/README.md`).
 
-`XINPUT1_3.dll` is a proxy: the game loads it at startup as its controller library, it passes every XInput
-call on to the real system DLL, and it loads `TekkenOverlay/Tekken8Overlay.dll`. To uninstall, delete
-`XINPUT1_3.dll` and the `TekkenOverlay` folder.
+`dwmapi.dll` is a proxy: the game loads it at startup (it is Windows' desktop-composition library), it passes
+every call on to the real system DLL, and it loads `TekkenOverlay/Tekken8Overlay.dll`. It stays out of the input
+path, so controllers and Steam Input are left alone. To uninstall, delete `dwmapi.dll` and the `TekkenOverlay`
+folder. UE4SS uses the same file name, so the two can't be installed side by side this way.
 
-**Without the proxy:** skip `XINPUT1_3.dll` and the launch option, start the game, then run
-`TekkenOverlay/TekkenOverlay.exe` from inside the `TekkenOverlay` folder. Using both is harmless: the
+**Without the proxy:** build with `zig build -Dinjector`, skip `dwmapi.dll` and the launch option,
+start the game, then run `TekkenOverlay/TekkenOverlay.exe` from inside the `TekkenOverlay` folder. Using both is harmless: the
 second copy of the overlay notices the first and unloads itself.
 
 The overlay keeps its settings and `tekken-overlay.log` in `TekkenOverlay/`. Creating an empty file named
@@ -158,7 +161,7 @@ Tested on Linux with Proton. The Windows build should work but has not been run 
 | path | contents |
 |---|---|
 | `injector/` | `TekkenOverlay.exe`: process polling, injection, ejection |
-| `proxy/` | `XINPUT1_3.dll`: loads the overlay with the game (no injector) and forwards XInput |
+| `proxy/` | `dwmapi.dll`: loads the overlay with the game (no injector) and forwards dwmapi |
 | `overlay/src/` | `Tekken8Overlay.dll`: startup, D3D12/ImGui hook (`DataAccess/`), the mods (`BusinessLayer/`), the UI (`View/`) |
 | `tests/` | scanner and math tests, UI preview renderer, DLL loader for Wine |
 | `tools/` | signature checker, reverse-engineering helper scripts |

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "BusinessLayer/ModBase.h"
+#include "BusinessLayer/InterpolationHistory.h"
 #include "BusinessLayer/TransformMath.h"
 #include "Common/FramePacer.h"
 #include "DataAccess/Gateways.h"
@@ -97,27 +98,22 @@ public:
     void Save(YAML::Node section) const override;
     void DrawSettings() override;
 
-    struct Track {
-        T8SDK::FVector PreviousLocation, TargetLocation;
-        T8SDK::FRotator PreviousRotation, TargetRotation;
-        bool NewStep = false;
-        bool Valid = false;
-    };
+    using Track = InterpolationHistory::Track;
 
     // UE5 FTransform (double precision): quaternion, translation, scale; each padded to 4 doubles.
     using Transform = TransformMath::Transform;
 
     // Per-character bone state (+0x260 / +0x2C0 in the original object).
     struct BoneTrack {
-        std::atomic<bool> NewStep { false };
-        std::mutex Lock; // fight-start seeding (game thread) vs blending (animation worker threads)
-        std::vector<Transform> Previous, Target, Output;
+        std::mutex Lock; // fight-start reset (game thread) vs blending (animation worker threads)
+        InterpolationHistory::Pose History;
     };
 
 private:
     void OnFightStart();
     void InterpolateCamera(void* cameraManager);
-    void InterpolateBones(BoneTrack& track, T8SDK::TArray<Transform>& spaceBases); // FUN_1800244e0
+    void InterpolateBones(BoneTrack& track, T8SDK::TArray<Transform>& spaceBases, const void* mesh,
+                          const void* animation, bool evaluated, TekkenGateway::VisualFrame frame); // FUN_1800244e0
 
     TekkenGateway& m_tekken;
     std::shared_ptr<void> m_cameraHook;

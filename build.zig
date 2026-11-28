@@ -1,8 +1,9 @@
 // Zig build of the Tekken Overlay rebuild.
 // Written for zig 0.17.0; the build-script API changes between zig releases.
 //
-//   zig build                          -> zig-out/bin/TekkenOverlay.exe, zig-out/bin/Tekken8Overlay.dll
-//   zig build test                     -> scanner + bone-math tests (through Wine when not on Windows)
+//   zig build                          -> zig-out/bin/dwmapi.dll, zig-out/bin/TekkenOverlay/
+//   zig build -Dinjector               also builds the optional injector, TekkenOverlay.exe
+//   zig build test                     -> unit and proxy tests (through Wine when not on Windows)
 //   zig build preview [-Dpreview-settings=<yaml>]  -> zig-out/preview/preview-*.png (Linux + Wine)
 //   zig build -Doptimize=debug         (default fast)
 //
@@ -158,7 +159,7 @@ pub fn build(b: *std.Build) void {
     for ([_][]const u8{ "d3d12", "dxgi", "d3dcompiler_47", "imm32", "user32", "gdi32", "shell32", "dwmapi", "ole32" }) |lib|
         dll_module.linkSystemLibrary(lib, .{});
     const dll = b.addLibrary(.{ .linkage = .dynamic, .name = "Tekken8Overlay", .root_module = dll_module });
-    // zig-out/bin mirrors the game folder: XINPUT1_3.dll next to the exe, the rest in TekkenOverlay/.
+    // zig-out/bin mirrors the game folder: dwmapi.dll next to the exe, the rest in TekkenOverlay/.
     const overlay_dir: std.Build.InstallDir = .{ .custom = "bin/TekkenOverlay" };
     b.getInstallStep().dependOn(&b.addInstallArtifact(dll, .{
         .dest_dir = .{ .override = overlay_dir },
@@ -166,25 +167,29 @@ pub fn build(b: *std.Build) void {
         .pdb_dir = .disabled,
     }).step);
 
-    // ---- XINPUT1_3.dll: proxy that loads the overlay without the injector ---------------------
+    // ---- dwmapi.dll: proxy that loads the overlay without the injector ------------------------
     const proxy_module = ctx.module();
-    proxy_module.addCSourceFiles(.{ .root = b.path("proxy"), .files = &.{"xinput_proxy.cpp"}, .flags = &project_cxx_flags });
-    proxy_module.addObjectFile(b.path("proxy/xinput1_3.def")); // fixed export ordinals (the game imports by ordinal)
-    const proxy = b.addLibrary(.{ .linkage = .dynamic, .name = "XINPUT1_3", .root_module = proxy_module });
+    proxy_module.addCSourceFiles(.{ .root = b.path("proxy"), .files = &.{"dwmapi_proxy.cpp"}, .flags = &project_cxx_flags });
+    proxy_module.addObjectFile(b.path("proxy/dwmapi.def")); // dwmapi's export names and ordinals (tools/gen_dwmapi_proxy.py)
+    const proxy = b.addLibrary(.{ .linkage = .dynamic, .name = "dwmapi", .root_module = proxy_module });
     b.getInstallStep().dependOn(&b.addInstallArtifact(proxy, .{ .implib_dir = .disabled, .pdb_dir = .disabled }).step);
 
     // ---- TekkenOverlay.exe (injector) --------------------------------------------------------
-    const exe_module = ctx.module();
-    exe_module.addCSourceFiles(.{ .root = b.path("injector"), .files = &.{"main.cpp"}, .flags = &project_cxx_flags });
-    exe_module.linkSystemLibrary("psapi", .{});
-    const exe = b.addExecutable(.{ .name = "TekkenOverlay", .root_module = exe_module });
-    b.getInstallStep().dependOn(&b.addInstallArtifact(exe, .{ .dest_dir = .{ .override = overlay_dir }, .pdb_dir = .disabled }).step);
+    var injector: ?*std.Build.Step.Compile = null;
+    if (b.option(bool, "injector", "Also build TekkenOverlay.exe, the optional injector (default false)") orelse false) {
+        const exe_module = ctx.module();
+        exe_module.addCSourceFiles(.{ .root = b.path("injector"), .files = &.{"main.cpp"}, .flags = &project_cxx_flags });
+        exe_module.linkSystemLibrary("psapi", .{});
+        const exe = b.addExecutable(.{ .name = "TekkenOverlay", .root_module = exe_module });
+        b.getInstallStep().dependOn(&b.addInstallArtifact(exe, .{ .dest_dir = .{ .override = overlay_dir }, .pdb_dir = .disabled }).step);
+        injector = exe;
+    }
     b.installDirectory(.{ .source_dir = b.path("assets"), .install_dir = overlay_dir, .install_subdir = "assets" });
 
     // ---- tests: zig build test ----------------------------------------------------------------
     const test_step = b.step("test", "Build and run the scanner, math, frame pacer and proxy tests (via Wine off Windows)");
     const host_is_windows = b.graph.host.result.os.tag == .windows;
-    for ([_][]const u8{ "scanner_test", "transform_math_test", "frame_pacer_test" }) |name| {
+    for ([_][]const u8{ "scanner_test", "transform_math_test", "frame_pacer_test", "interpolation_test" }) |name| {
         const m = ctx.module();
         m.addCSourceFiles(.{ .root = b.path("tests"), .files = &.{b.fmt("{s}.cpp", .{name})}, .flags = &project_cxx_flags });
         m.addIncludePath(b.path("overlay/src"));
@@ -205,8 +210,9 @@ pub fn build(b: *std.Build) void {
 
     // ---- submodule pin check: every compile step waits for it ---------------------------------
     if (checkSubmodules(b)) |fail| {
-        for ([_]*std.Build.Step.Compile{ imgui, imgui_backends, minhook, yaml_cpp, loguru, core, dll, exe }) |c|
+        for ([_]*std.Build.Step.Compile{ imgui, imgui_backends, minhook, yaml_cpp, loguru, core, dll, proxy }) |c|
             c.step.dependOn(fail);
+        if (injector) |exe| exe.step.dependOn(fail);
     }
 
     // ---- proxy test: a fake game folder with the proxy and a stand-in overlay ------------------
@@ -214,13 +220,13 @@ pub fn build(b: *std.Build) void {
     marker_module.addCSourceFiles(.{ .root = b.path("tests"), .files = &.{"marker_dll.cpp"}, .flags = &project_cxx_flags });
     const marker = b.addLibrary(.{ .linkage = .dynamic, .name = "marker", .root_module = marker_module });
     const proxy_test_module = ctx.module();
-    proxy_test_module.addCSourceFiles(.{ .root = b.path("tests"), .files = &.{"xinput_proxy_test.cpp"}, .flags = &project_cxx_flags });
-    const proxy_test = b.addExecutable(.{ .name = "xinput_proxy_test", .root_module = proxy_test_module });
+    proxy_test_module.addCSourceFiles(.{ .root = b.path("tests"), .files = &.{"dwmapi_proxy_test.cpp"}, .flags = &project_cxx_flags });
+    const proxy_test = b.addExecutable(.{ .name = "dwmapi_proxy_test", .root_module = proxy_test_module });
     const run_proxy_test = if (host_is_windows) b.addRunArtifact(proxy_test) else blk: {
         const r = b.addSystemCommand(&.{"wine"});
         r.addArtifactArg(proxy_test);
         r.setEnvironmentVariable("WINEDEBUG", "-all");
-        r.setEnvironmentVariable("WINEDLLOVERRIDES", "xinput1_3=n,b"); // the same override Proton needs
+        r.setEnvironmentVariable("WINEDLLOVERRIDES", "dwmapi=n,b"); // the same override Proton needs
         break :blk r;
     };
     run_proxy_test.addArtifactArg(proxy);
