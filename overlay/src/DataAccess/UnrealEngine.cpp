@@ -281,6 +281,35 @@ void SetHiddenInGame(UObject* component, bool hidden, bool propagate)
     CallFunction(component, ref, &params);
 }
 
+float GetWidgetRenderOpacity(UObject* widget)
+{
+    struct {
+        float ReturnValue;
+    } params { -1.0f };
+    static FunctionRef ref { "Widget", "GetRenderOpacity" };
+    CallFunction(widget, ref, &params);
+    return params.ReturnValue;
+}
+
+void SetWidgetRenderOpacity(UObject* widget, float opacity)
+{
+    struct {
+        float InOpacity;
+    } params { opacity };
+    static FunctionRef ref { "Widget", "SetRenderOpacity" };
+    CallFunction(widget, ref, &params);
+}
+
+bool IsAnyWidgetAnimationPlaying(UObject* userWidget)
+{
+    struct {
+        bool ReturnValue;
+    } params { false };
+    static FunctionRef ref { "UserWidget", "IsAnyAnimationPlaying" };
+    CallFunction(userWidget, ref, &params);
+    return params.ReturnValue;
+}
+
 ESlateVisibility GetWidgetVisibility(UObject* widget)
 {
     struct {

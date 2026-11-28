@@ -153,6 +153,15 @@ Every `Hook<Sig, Id>` instantiation owns one static trampoline, so each Sig+Id p
 
 ## 9. Deliberate deviations from the original
 - **Bones:** blended with native `TLerp` instead of the per-bone ProcessEvent call, which isn't thread-safe.
+- **Engine show flags:** only flags (and the view mode) the user changed are saved (`Format: 2`) and applied,
+  and only once the game has left its Boot map and the overlay has run 5 s. The old format saved every flag, unset
+  ones as `true`, which forced debug features such as `OnScreenDebug`/`ShaderPrint` on; written during startup
+  (overlay loaded by the dwmapi.dll proxy) that crashed the game in its own code (null `GEngine+0xD78`). Old files
+  keep only their `false` flags. `ApplyViewMode` runs only when the view mode differs. Tested in
+  `tests/engine_flags_test.cpp`.
+- **Process exit:** `DllMain` tears the overlay down only on `FreeLibrary` (injector eject, `lpReserved` null).
+  At process exit other threads are already gone, and unhooking or releasing D3D12 from the detach callback could
+  wait on them forever, leaving the game process running after Alt+F4.
 - **Cursor:** while the menu is closed, `ImGuiConfigFlags_NoMouseCursorChange` is set, so ImGui doesn't answer
   `WM_SETCURSOR` and flip the game's hidden cursor on every mouse move (the original does).
 - **Fighter identity:** fighters and their meshes are kept with their GObjects slot and checked before every use;

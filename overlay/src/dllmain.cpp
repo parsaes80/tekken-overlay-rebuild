@@ -30,13 +30,15 @@ DWORD WINAPI InitThread(LPVOID module)
 } // namespace
 
 // Exported by name like the original (its only export); this also stops mingw auto-exporting everything.
-extern "C" __declspec(dllexport) BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID)
+extern "C" __declspec(dllexport) BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID reserved)
 {
     DisableThreadLibraryCalls(module);
     if (reason == DLL_PROCESS_ATTACH) {
         TekkenOverlayCommon::Paths::Initialize(module);
         CloseHandle(CreateThread(nullptr, 0, InitThread, module, 0, nullptr));
-    } else if (reason == DLL_PROCESS_DETACH) {
+    } else if (reason == DLL_PROCESS_DETACH && !reserved) {
+        // Only on FreeLibrary (injector eject). At process exit (reserved != null) other threads are already
+        // gone; unhooking and releasing D3D12 then could wait on them forever and keep the game alive.
         g_overlay.reset();
     }
     return TRUE;

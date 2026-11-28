@@ -165,7 +165,9 @@ private:
     int m_viewModeIndex = 3;
     TekkenOverlayCommon::View::DropDownMenu m_viewModeMenu;
     std::array<bool, FlagCount> m_flags {};
-    std::array<bool, FlagCount> m_loaded {};
+    std::array<bool, FlagCount> m_loaded {}; // flags the user changed: the only ones saved and applied
+    bool m_viewModeChosen = false;           // likewise for the view mode
+    std::chrono::steady_clock::time_point m_created = std::chrono::steady_clock::now();
 };
 
 // TekkenOverlayCommon::BusinessLayer::AddConsoleMod: brings back the "~" UE console.
@@ -210,10 +212,14 @@ private:
     void UpdateHud(); // game thread, every tick
     void ScanForHudWidgets();
     bool IsHudClass(T8SDK::UClass* cls, T8SDK::UClass* userWidget);
-    T8SDK::ESlateVisibility ReadVisibility(T8SDK::UObject* widget);
-    void HideWidget(T8SDK::UObject* widget, T8SDK::ESlateVisibility current);
+    float ReadOpacity(T8SDK::UObject* widget);
+    void HideWidget(T8SDK::UObject* widget, float current);
 
     UnrealEngineGateway& m_engine;
+    TekkenGateway& m_tekken;
+    // Hide All HUD only acts inside a fight, from FightStartDelay after it starts until the fighters are gone.
+    bool m_inFight = false;
+    std::chrono::steady_clock::time_point m_fightStart;
     int m_globalIlluminationQuality = 0;
     int m_reflectionQuality = 0;
     int m_globalIlluminationMethod = 2;
@@ -235,7 +241,7 @@ private:
     struct HudWidget {
         T8SDK::UObject* Object;
         uint32_t Index;                     // GObjects slot; the widget is alive while the slot still holds Object
-        T8SDK::ESlateVisibility Original;   // what we replaced (valid when Ours)
+        float Original;                     // render opacity we replaced (valid when Ours)
         bool Ours;                          // we set it Hidden
     };
     bool m_disableHud = false;
@@ -246,15 +252,18 @@ private:
     bool m_restoring = false;               // unticked: restores are being verified and retried
     std::vector<HudWidget> m_pendingRestore; // restores that didn't take effect yet
     std::chrono::steady_clock::time_point m_restoreStart;
+    std::vector<HudWidget> m_restoreChecks; // diagnostics: restored widgets re-checked 1 s and 3 s later
+    int m_restoreCheckStage = 0;
+    void LogRestoredWidgets(const char* when);
     std::unordered_set<T8SDK::UClass*> m_loggedHudClasses;  // "Hiding HUD widget" logged once per class
     std::chrono::steady_clock::time_point m_lastScanLog;
-    // Byte offset of UWidget::Visibility, learned from the first widgets we hide (see HideWidget).
+    // Byte offset of UWidget::RenderOpacity, learned from the first widgets we hide (see HideWidget).
     // Reading it directly replaces one ProcessEvent call per widget per tick.
-    static constexpr int VisibilityOffsetUnknown = -1, VisibilityOffsetFailed = -2;
-    int m_visibilityOffset = VisibilityOffsetUnknown;
-    std::vector<int> m_visibilityCandidates;
-    int m_visibilitySamples = 0;
-    int m_visibilityChecksLeft = 64; // reads still cross-checked against Widget::GetVisibility
+    static constexpr int OpacityOffsetUnknown = -1, OpacityOffsetFailed = -2;
+    int m_opacityOffset = OpacityOffsetUnknown;
+    std::vector<int> m_opacityCandidates;
+    int m_opacitySamples = 0;
+    int m_opacityChecksLeft = 64; // reads still cross-checked against Widget::GetRenderOpacity
     uint32_t m_scanCursor = 0;
 };
 

@@ -92,10 +92,14 @@ DisplaySettings::DisplaySettings(UnrealEngineGateway& engine, TekkenGateway& tek
       m_reflectionQualityMenu("##ReflectionQuality", QualityOptions(), 0, DropDownWidth),
       m_giMethodMenu("##GlobalIlluminationMethod", GlobalIlluminationOptions(), 2, DropDownWidth),
       m_reflectionMethodMenu("##ReflectionMethod", ReflectionOptions(), 2, DropDownWidth),
-      m_aaMethodMenu("##AntiAliasingMethod", AntiAliasingOptions(), 2, DropDownWidth), m_engine(engine)
+      m_aaMethodMenu("##AntiAliasingMethod", AntiAliasingOptions(), 2, DropDownWidth), m_engine(engine), m_tekken(tekken)
 {
     // Most of these reset when a map loads, so everything is re-applied at fight start.
-    tekken.FightStart.Connect([this] { ApplyAll(); });
+    tekken.FightStart.Connect([this] {
+        ApplyAll();
+        m_inFight = true; // same game thread as UpdateHud
+        m_fightStart = std::chrono::steady_clock::now();
+    });
     // Every rendered frame on the game thread, also while the game is paused (the GameMode tick may not run).
     tekken.Frame.Connect([this](double) { UpdateHud(); });
 }
@@ -211,8 +215,9 @@ void DisplaySettings::SetPostProcessingVolumesEnabled(bool enabled)
 // a HUD widget is a designer-placed child of it and is not tracked: hiding the outer one hides it,
 // which keeps the per-tick work to the top-level HUD widgets. Tracked widgets are kept by GObjects
 // slot and only touched while the slot still holds them (a destroyed widget frees its slot). Every
-// tick each one that is showing is set Hidden, because the game re-shows them; unticking restores
-// what we replaced. (WidgetBlueprintLibrary::GetAllWidgetsOfClass was tried first; its out-array
+// tick each one that is visible gets render opacity 0 (children inherit it), because the game resets
+// it; unticking restores what we replaced. Opacity, not Hidden: hidden widgets stop ticking, which
+// froze HUD intros started meanwhile and left health bars invisible after restoring. (WidgetBlueprintLibrary::GetAllWidgetsOfClass was tried first; its out-array
 // came back invalid and calling into it crashed the game, so no engine list functions are used.)
 namespace {
 constexpr uint32_t HudScanSlice = 4096;
@@ -293,8 +298,8 @@ void DisplaySettings::ScanForHudWidgets()
                 int hidden = 0;
                 for (const HudWidget& w : m_hudWidgets)
                     hidden += w.Ours;
-                LOG_F(INFO, "[fps-diag] HUD scan: %u objects, %zu HUD widgets tracked, %d hidden by us, visibility offset %d",
-                      count, m_hudWidgets.size(), hidden, m_visibilityOffset);
+                LOG_F(INFO, "[fps-diag] HUD scan: %u objects, %zu HUD widgets tracked, %d hidden by us, opacity offset %d",
+                      count, m_hudWidgets.size(), hidden, m_opacityOffset);
             }
         }
         T8SDK::UObject* object = T8SDK::ObjectAt(index);
@@ -319,14 +324,45 @@ void DisplaySettings::ScanForHudWidgets()
             outer = Field<T8SDK::UObject*>(outer, T8SDK::Offsets::OuterPrivate);
         }
         if (!nested)
-            m_hudWidgets.push_back({ object, index, T8SDK::ESlateVisibility::Visible, false });
+            m_hudWidgets.push_back({ object, index, 1.0f, false });
+    }
+}
+
+// fps-diag only: what restored widgets look like (visibility, opacity, animation) shortly after restoring.
+void DisplaySettings::LogRestoredWidgets(const char* when)
+{
+    for (const HudWidget& w : m_restoreChecks) {
+        if (!Alive(w.Object, w.Index)) {
+            LOG_F(INFO, "[fps-diag] HUD restore %s: (gone)", when);
+            continue;
+        }
+        LOG_F(INFO, "[fps-diag] HUD restore %s: %s visibility %d opacity %.2f animating %d", when,
+              T8SDK::GetName(Field<T8SDK::UClass*>(w.Object, T8SDK::Offsets::ClassPrivate)).c_str(),
+              static_cast<int>(T8SDK::GetWidgetVisibility(w.Object)), T8SDK::GetWidgetRenderOpacity(w.Object),
+              T8SDK::IsAnyWidgetAnimationPlaying(w.Object));
     }
 }
 
 void DisplaySettings::UpdateHud()
 {
-    using T8SDK::ESlateVisibility;
-    const bool wanted = m_hudWanted.load(std::memory_order_relaxed);
+    if (m_restoreCheckStage > 0 && Diag::IsEnabled()) {
+        const auto elapsed = std::chrono::steady_clock::now() - m_restoreStart;
+        if (m_restoreCheckStage == 1 && elapsed >= std::chrono::seconds(1)) {
+            LogRestoredWidgets("+1s");
+            m_restoreCheckStage = 2;
+        } else if (m_restoreCheckStage == 2 && elapsed >= std::chrono::seconds(3)) {
+            LogRestoredWidgets("+3s");
+            m_restoreCheckStage = 0;
+            m_restoreChecks.clear();
+        }
+    }
+    // Only inside a fight: loading screens and fight setup build and animate the HUD, and changing it
+    // then left parts of it stuck. Leaving the fight shows it again for the next one.
+    constexpr auto FightStartDelay = std::chrono::seconds(1);
+    const bool settled = m_inFight && std::chrono::steady_clock::now() - m_fightStart >= FightStartDelay;
+    if (settled && !m_tekken.PlayersValidCached()) // the cached flag lags fight start by a step
+        m_inFight = false;
+    const bool wanted = m_hudWanted.load(std::memory_order_relaxed) && m_inFight && settled;
     if (!wanted && !m_hudHidden)
         return;
     Diag::ScopedCost cost(Diag::Cost::Hud);
@@ -343,30 +379,38 @@ void DisplaySettings::UpdateHud()
                     continue;
                 if (!Alive(w.Object, w.Index)) {
                     ++gone;
-                } else if (ReadVisibility(w.Object) != ESlateVisibility::Hidden) {
-                    ++changedByGame; // the game set its own visibility since; leave it
+                } else if (const float opacity = ReadOpacity(w.Object); opacity != 0.0f) {
+                    ++changedByGame; // the game set its own opacity since; leave it
+                    LOG_F(INFO, "HUD widget %s was set to opacity %.2f by the game while hidden; left as is",
+                          T8SDK::GetName(Field<T8SDK::UClass*>(w.Object, T8SDK::Offsets::ClassPrivate)).c_str(), opacity);
                 } else {
-                    T8SDK::SetWidgetVisibility(w.Object, w.Original);
-                    if (ReadVisibility(w.Object) == ESlateVisibility::Hidden)
+                    T8SDK::SetWidgetRenderOpacity(w.Object, w.Original);
+                    if (ReadOpacity(w.Object) == 0.0f)
                         m_pendingRestore.push_back(w);
                     else
                         ++restored;
+                    if (Diag::IsEnabled())
+                        m_restoreChecks.push_back(w);
                 }
+            }
+            if (Diag::IsEnabled()) {
+                m_restoreCheckStage = 1;
+                LogRestoredWidgets("now");
             }
             LOG_F(INFO, "HUD shown again: restored %d widgets, %d changed by the game, %d gone, %zu to retry", restored,
                   changedByGame, gone, m_pendingRestore.size());
         } else {
             std::erase_if(m_pendingRestore, [this](const HudWidget& w) {
-                if (!Alive(w.Object, w.Index) || ReadVisibility(w.Object) != ESlateVisibility::Hidden)
+                if (!Alive(w.Object, w.Index) || ReadOpacity(w.Object) != 0.0f)
                     return true;
-                T8SDK::SetWidgetVisibility(w.Object, w.Original);
-                return ReadVisibility(w.Object) != ESlateVisibility::Hidden;
+                T8SDK::SetWidgetRenderOpacity(w.Object, w.Original);
+                return ReadOpacity(w.Object) != 0.0f;
             });
         }
         if (!m_pendingRestore.empty() && now - m_restoreStart < std::chrono::seconds(2))
             return;
         for (const HudWidget& w : m_pendingRestore)
-            LOG_F(WARNING, "HUD widget %s stayed hidden after restoring",
+            LOG_F(WARNING, "HUD widget %s stayed transparent after restoring",
                   T8SDK::GetName(Field<T8SDK::UClass*>(w.Object, T8SDK::Offsets::ClassPrivate)).c_str());
         m_pendingRestore.clear();
         m_hudWidgets.clear();
@@ -387,78 +431,81 @@ void DisplaySettings::UpdateHud()
     ScanForHudWidgets();
     std::erase_if(m_hudWidgets, [](const HudWidget& w) { return !Alive(w.Object, w.Index); });
     for (HudWidget& w : m_hudWidgets) {
-        const ESlateVisibility visibility = ReadVisibility(w.Object);
-        // Collapsed/Hidden already draw nothing; leave the game's own choice alone.
-        if (visibility == ESlateVisibility::Collapsed || visibility == ESlateVisibility::Hidden)
-            continue;
+        const float opacity = ReadOpacity(w.Object);
+        if (opacity == 0.0f)
+            continue; // already transparent (ours, or the game's own choice)
         auto* cls = Field<T8SDK::UClass*>(w.Object, T8SDK::Offsets::ClassPrivate);
         if (!w.Ours && m_loggedHudClasses.insert(cls).second)
             LOG_F(INFO, "Hiding HUD widget %s", T8SDK::GetName(cls).c_str());
-        w.Original = visibility;
+        w.Original = opacity;
         w.Ours = true;
-        HideWidget(w.Object, visibility);
+        HideWidget(w.Object, opacity);
     }
 }
 
-// Reads UWidget::Visibility from memory once its offset is known. The first reads are cross-checked
-// against Widget::GetVisibility; any mismatch drops back to the engine call for good.
-T8SDK::ESlateVisibility DisplaySettings::ReadVisibility(T8SDK::UObject* widget)
+// Reads UWidget::RenderOpacity from memory once its offset is known. The first reads are cross-checked
+// against Widget::GetRenderOpacity; any mismatch drops back to the engine call for good.
+float DisplaySettings::ReadOpacity(T8SDK::UObject* widget)
 {
-    if (m_visibilityOffset < 0)
-        return T8SDK::GetWidgetVisibility(widget);
-    const auto value = Field<T8SDK::ESlateVisibility>(widget, static_cast<uintptr_t>(m_visibilityOffset));
-    if (m_visibilityChecksLeft > 0) {
-        --m_visibilityChecksLeft;
-        const T8SDK::ESlateVisibility actual = T8SDK::GetWidgetVisibility(widget);
+    if (m_opacityOffset < 0)
+        return T8SDK::GetWidgetRenderOpacity(widget);
+    const float value = Field<float>(widget, static_cast<uintptr_t>(m_opacityOffset));
+    if (m_opacityChecksLeft > 0) {
+        --m_opacityChecksLeft;
+        const float actual = T8SDK::GetWidgetRenderOpacity(widget);
         if (actual != value) {
-            LOG_F(WARNING, "HUD: learned Visibility offset 0x%X read %d, engine says %d; using the engine call",
-                  m_visibilityOffset, static_cast<int>(value), static_cast<int>(actual));
-            m_visibilityOffset = VisibilityOffsetFailed;
+            LOG_F(WARNING, "HUD: learned RenderOpacity offset 0x%X read %.2f, engine says %.2f; using the engine call",
+                  m_opacityOffset, value, actual);
+            m_opacityOffset = OpacityOffsetFailed;
             return actual;
         }
     }
     return value;
 }
 
-// SetVisibility(Hidden). Until the Visibility offset is known, each call also compares the widget's
-// bytes before and after: the offset is a byte that went from the old visibility to Hidden (2) in
-// every widget hidden so far. Three agreeing widgets with exactly one such byte left fix the offset.
+// SetRenderOpacity(0): unlike Hidden, the widget keeps ticking, so the game's HUD intros, timers and
+// animations keep running while it can't be seen (Hidden froze them, leaving health bars invisible).
+// Until the RenderOpacity offset is known, each call also compares the widget's floats before and
+// after: the offset is the one that went from the old opacity to 0 in every widget hidden so far.
 // Reads stay inside the object (its class's PropertiesSize).
-void DisplaySettings::HideWidget(T8SDK::UObject* widget, T8SDK::ESlateVisibility current)
+void DisplaySettings::HideWidget(T8SDK::UObject* widget, float current)
 {
-    using T8SDK::ESlateVisibility;
-    if (m_visibilityOffset != VisibilityOffsetUnknown) {
-        T8SDK::SetWidgetVisibility(widget, ESlateVisibility::Hidden);
+    if (m_opacityOffset != OpacityOffsetUnknown) {
+        T8SDK::SetWidgetRenderOpacity(widget, 0.0f);
         return;
     }
     auto* cls = Field<T8SDK::UClass*>(widget, T8SDK::Offsets::ClassPrivate);
     const int size = cls ? Field<int32_t>(cls, T8SDK::Offsets::PropertiesSize) : 0;
     constexpr int First = 0x28; // past the UObjectBase header
-    const int last = std::min(size, 0x800);
+    const int last = std::min(size, 0x800) & ~3;
     if (size < 0x30 || size > 0x100000) { // not a plausible object size: just hide it
-        T8SDK::SetWidgetVisibility(widget, ESlateVisibility::Hidden);
+        T8SDK::SetWidgetRenderOpacity(widget, 0.0f);
         return;
     }
     const auto* bytes = reinterpret_cast<const uint8_t*>(widget);
     std::vector<uint8_t> before(bytes + First, bytes + last);
-    T8SDK::SetWidgetVisibility(widget, ESlateVisibility::Hidden);
+    T8SDK::SetWidgetRenderOpacity(widget, 0.0f);
 
     std::vector<int> changed;
-    for (int o = First; o < last; ++o)
-        if (before[o - First] == static_cast<uint8_t>(current) && bytes[o] == static_cast<uint8_t>(ESlateVisibility::Hidden))
+    for (int o = First; o + 4 <= last; o += 4) {
+        float was, now;
+        std::memcpy(&was, before.data() + (o - First), 4);
+        std::memcpy(&now, bytes + o, 4);
+        if (was == current && now == 0.0f)
             changed.push_back(o);
-    if (m_visibilitySamples++ == 0) {
-        m_visibilityCandidates = std::move(changed);
+    }
+    if (m_opacitySamples++ == 0) {
+        m_opacityCandidates = std::move(changed);
     } else {
-        std::erase_if(m_visibilityCandidates,
+        std::erase_if(m_opacityCandidates,
                       [&](int o) { return std::find(changed.begin(), changed.end(), o) == changed.end(); });
     }
-    if (m_visibilityCandidates.empty()) {
-        m_visibilityOffset = VisibilityOffsetFailed;
-        LOG_F(WARNING, "HUD: could not learn the Visibility offset; using the engine call");
-    } else if (m_visibilitySamples >= 3 && m_visibilityCandidates.size() == 1) {
-        m_visibilityOffset = m_visibilityCandidates.front();
-        LOG_F(INFO, "HUD: learned UWidget::Visibility offset 0x%X", m_visibilityOffset);
+    if (m_opacityCandidates.empty()) {
+        m_opacityOffset = OpacityOffsetFailed;
+        LOG_F(WARNING, "HUD: could not learn the RenderOpacity offset; using the engine call");
+    } else if (m_opacitySamples >= 3 && m_opacityCandidates.size() == 1) {
+        m_opacityOffset = m_opacityCandidates.front();
+        LOG_F(INFO, "HUD: learned UWidget::RenderOpacity offset 0x%X", m_opacityOffset);
     }
 }
 
@@ -572,7 +619,8 @@ void DisplaySettings::DrawSettings()
     if (ImGui::Checkbox("Hide All HUD Elements", &m_disableHud))
         m_hudWanted = m_disableHud;
     HelpMarker("Hides the game's HUD: health bars, timer, round counter, names, gauges, ROUND/FIGHT/KO banners, "
-               "button prompts, and practice and replay overlays. Menus stay visible.");
+               "button prompts, and practice and replay overlays, during fights (from a second after a fight "
+               "starts). Menus and loading screens are left alone.");
     if (ImGui::Checkbox("Custom Character Lighting Color", &m_applyCustomCharacterLightingColor)
         && m_applyCustomCharacterLightingColor)
         ApplyCharacterLightColor();
@@ -774,12 +822,16 @@ EngineFlags::EngineFlags(UnrealEngineGateway& engine, void* applyViewMode, int64
       m_viewModeMenu("##ViewModes", ViewModeOptions(), 1, DropDownWidth, "View Modes")
 {
     engine.PostTick.Connect([this] {
-        // Show flags are applied once the viewport exists, then kept as the user sets them.
+        // Applied once the game is past its boot map and settled: writing show flags while the renderer is
+        // still starting up crashed the game when the overlay loads with it (dwmapi.dll proxy).
         static bool applied = false;
-        if (!applied && ShowFlags()) {
-            applied = true;
-            ApplyAll();
-        }
+        if (applied || !ShowFlags() || std::chrono::steady_clock::now() - m_created < std::chrono::seconds(5))
+            return;
+        void* world = T8SDK::GetWorld();
+        if (!world || T8SDK::GetName(world) == "Boot")
+            return;
+        applied = true;
+        ApplyAll();
     });
 }
 
@@ -791,22 +843,38 @@ uint32_t* EngineFlags::ShowFlags() const
     return &Field<uint32_t>(viewport, m_engineShowFlagsOffset);
 }
 
+// Format 2 stores only what the user changed. Older files store every flag (unset ones as true), so from
+// those only flags turned off are kept; a stored "true" can't be told apart from "never touched".
+constexpr int EngineFlagsFormat = 2;
+
 void EngineFlags::Load(const YAML::Node& section)
 {
+    const bool onlyChanges = Get(section, "Format", 1) >= EngineFlagsFormat;
     m_viewModeIndex = Get(section, "ViewModeIndex", 3);
+    m_viewModeChosen = onlyChanges && section && section["ViewModeIndex"];
     m_viewModeMenu.SetSelected(ViewModeToMenuIndex(m_viewModeIndex));
     for (int i = 0; i < FlagCount; ++i) {
-        m_loaded[i] = ShowFlagNames[i] && section && section[ShowFlagNames[i]];
+        const bool stored = ShowFlagNames[i] && section && section[ShowFlagNames[i]];
         m_flags[i] = ShowFlagNames[i] ? Get(section, ShowFlagNames[i], true) : true;
+        m_loaded[i] = stored && (onlyChanges || !m_flags[i]);
     }
 }
 
 void EngineFlags::Save(YAML::Node section) const
 {
-    section["ViewModeIndex"] = m_viewModeIndex;
-    for (int i = 0; i < FlagCount; ++i)
-        if (ShowFlagNames[i])
+    section["Format"] = EngineFlagsFormat;
+    if (m_viewModeChosen)
+        section["ViewModeIndex"] = m_viewModeIndex;
+    else if (section["ViewModeIndex"])
+        section.remove("ViewModeIndex");
+    for (int i = 0; i < FlagCount; ++i) {
+        if (!ShowFlagNames[i])
+            continue;
+        if (m_loaded[i])
             section[ShowFlagNames[i]] = m_flags[i];
+        else if (section[ShowFlagNames[i]])
+            section.remove(ShowFlagNames[i]);
+    }
 }
 
 void EngineFlags::ApplyAll()
@@ -815,7 +883,8 @@ void EngineFlags::ApplyAll()
         uint32_t* flags = ShowFlags();
         if (!flags)
             return;
-        if (m_applyViewMode && m_viewModeIndexOffset > 0) {
+        if (m_viewModeChosen && m_applyViewMode && m_viewModeIndexOffset > 0
+            && Field<int>(T8SDK::GetGameViewport(), m_viewModeIndexOffset) != m_viewModeIndex) {
             using ApplyViewModeFn = void (*)(int viewMode, bool perspective, uint32_t* showFlags);
             reinterpret_cast<ApplyViewModeFn>(m_applyViewMode)(m_viewModeIndex, true, flags);
             Field<int>(T8SDK::GetGameViewport(), m_viewModeIndexOffset) = m_viewModeIndex;
@@ -834,6 +903,7 @@ void EngineFlags::DrawSettings()
     DisabledScope unavailable(!flags);
     if (m_viewModeMenu.Draw()) {
         m_viewModeIndex = ViewModeValues[m_viewModeMenu.Selected()];
+        m_viewModeChosen = true;
         ApplyAll();
     }
 
