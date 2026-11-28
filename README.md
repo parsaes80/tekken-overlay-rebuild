@@ -1,30 +1,55 @@
 # Tekken Overlay — reverse-engineered rebuild
 
-An open-source reconstruction of **Tekken Overlay**(https://github.com/TekkenOverlay/TekkenOverlay), the free Tekken 8 graphics and performance mod by
-**KulaGGin**. The original ships only as two binaries, `TekkenOverlay.exe` and `Tekken8Overlay.dll`
-(release `7.5.11-8.3.00.00-2`). This repository rebuilds both from scratch in C++. Everything was recovered
-by reverse engineering those binaries using REA; no original source code was available.
+An open-source reconstruction of [**Tekken Overlay**](https://github.com/TekkenOverlay/TekkenOverlay), the free
+Tekken 8 graphics and performance mod by **KulaGGin**, with fixes and new features. The original ships only as
+binaries (release `7.5.11-8.3.00.00-2`). This repository rebuilds the Tekken 8 overlay in C++, from reverse
+engineering those binaries with REA; no original source code was available.
+
+**Download:** get the zip from the [Releases](https://github.com/parsaes80/tekken-overlay-rebuild/releases) page
+and follow [Installing](#installing). There is no injector to run: the mod loads with the game.
 
 > **This is an unofficial project.** It is not made, endorsed or supported by KulaGGin or by Bandai Namco.
-> All credit for the original design and features goes to KulaGGin. If you just want to use the mod, the
-> original release is the supported way to get it.
+> All credit for the original design and features goes to KulaGGin.
+
+## Installing
+
+1. Get the files: download and extract the zip from
+   [Releases](https://github.com/parsaes80/tekken-overlay-rebuild/releases), or [build it](#building).
+2. From the `bin` folder, copy `dwmapi.dll` and the `TekkenOverlay` folder into the game's exe folder,
+   `TEKKEN 8/Polaris/Binaries/Win64/` (next to `Polaris-Win64-Shipping.exe`).
+3. **Linux / Proton / Steam Deck only:** add this to the game's Steam launch options, so Wine uses this
+   `dwmapi.dll` instead of its built-in one. Windows needs no launch options.
+   ```
+   WINEDLLOVERRIDES="dwmapi=n,b" %command%
+   ```
+4. Start Tekken 8 and press **F1**.
+
+**To uninstall,** delete `dwmapi.dll` and the `TekkenOverlay` folder, and remove the launch option.
+
+- **Compatibility:** it can't be installed next to another mod that also uses a `dwmapi.dll`, such as some UE4SS
+  setups. A game update may need a new version of the mod.
+- **Antivirus:** the DLLs are unsigned and hook the game, so antivirus software may flag them.
+- **Files:** settings and `tekken-overlay.log` are kept in `TekkenOverlay/`. Creating an empty file named
+  `fps-diag` there adds frame-rate and CPU-cost diagnostics to the log every 5 seconds.
+- **Font:** the "Font Size" option uses Windows' Segoe UI, or `TekkenOverlay/assets/fonts/ui.ttf` if you add one
+  (see [`assets/README.md`](assets/README.md)).
+
+Tested on Windows and on Linux with Proton.
 
 ## Why
 
 - **Learning resource.** It shows how a real-world game overlay for an Unreal Engine 5 game works end to
-  end: DLL injection, D3D12 hooking, ImGui inside a game, signature scanning, and calling engine functions
-  through `ProcessEvent`. Particularly spreading knowlageso that we can port this mod to other UE5 fighting 
-  games like MK and SF so we can enjoy high fps in those games too.
-- **Readable, buildable source.** Each piece cites the address of the original function it replaces
+  end: loading through a proxy DLL, D3D12 hooking, ImGui inside a game, signature scanning, and calling engine
+  functions through `ProcessEvent`. Sharing this knowledge may help bring high frame rates to other fighting
+  games too.
+- **Readable, buildable source.** Most of it cites the address of the original function it replaces
   (image base `0x180000000`), so it can be checked against the binary.
 - **Documented process.** `docs/` contains the full reverse-engineering notes, the decompiled pseudocode
   of key functions, and a step-by-step description of how the reconstruction was done.
 
 ## What the overlay does
 
-`dwmapi.dll` loads `Tekken8Overlay.dll` together with Tekken 8 (the optional injector, `TekkenOverlay.exe`,
-can inject it instead, like the original). Inside the game,
-**F1** opens a Settings window:
+`dwmapi.dll` loads `Tekken8Overlay.dll` together with Tekken 8. Inside the game, **F1** opens a Settings window:
 
 **Frame rate and smoothness**
 - **FPS unlocker:** raises the game's 60 fps cap (to any value, e.g. 144 or 240) while gameplay still runs
@@ -32,7 +57,8 @@ can inject it instead, like the original). Inside the game,
 - **Precise frame limiter** *(new in this rebuild)*: limits the frame rate RTSS-style, right before each frame
   is shown and on a fixed schedule, for even frame times instead of the game's own jittery limiter.
 - **Interpolation:** the camera, both fighters and every bone of both skeletons are blended between
-  60 Hz states, so high frame rates actually look smooth instead of repeating frames.
+  60 Hz states, so high frame rates actually look smooth instead of repeating frames. Round resets, teleports
+  and camera cuts are not blended.
 
 **Graphics**
 - Global illumination and reflection quality and method (e.g. Lumen, SSGI, SSR), anti-aliasing method
@@ -47,18 +73,19 @@ can inject it instead, like the original). Inside the game,
 **Misc**
 - **Network lag:** lock input delay to a fixed number of frames.
 - **Console:** brings back Unreal Engine's `~` console.
-- **Hide All HUD Elements** *(new in this rebuild, not in the original)*: hides the fight HUD (health bars,
-  timer, round counter, names, gauges), the ROUND / FIGHT / KO banners, button prompts, and practice and replay
-  overlays, leaving only the game itself on screen. Menus stay visible.
+- **Hide All HUD Elements** *(new in this rebuild)*: hides the fight HUD (health bars, timer, round counter,
+  names, gauges), the ROUND / FIGHT / KO banners, button prompts, and practice and replay overlays. It only acts
+  during fights, from a second after a fight starts; menus and loading screens are left alone.
 
-Settings are saved to `Tekken8OverlaySettings.yaml` with the same keys as the original, so existing
-settings files keep working.
+Settings are saved to `TekkenOverlay/Tekken8OverlaySettings.yaml` with the same keys as the original plus a few
+new ones, so existing settings files can be reused. The exception is engine show flags: from an old file, only
+flags that were turned off are kept.
 
 ## How it works (short version)
 
-1. **Injection.** `TekkenOverlay.exe` polls the process list once a second. When it finds
-   `Polaris-Win64-Shipping.exe` it loads the DLL into it with `VirtualAllocEx` + `WriteProcessMemory` +
-   `CreateRemoteThread(LoadLibraryA)`. Ctrl+C ejects it again.
+1. **Loading.** Windows looks for DLLs in the game's own folder first, so the game loads our `dwmapi.dll` at
+   startup. It passes every call on to the real system `dwmapi.dll` and loads
+   `TekkenOverlay/Tekken8Overlay.dll` from a new thread.
 2. **Finding the game's code.** No addresses are hard-coded. The DLL searches the game's memory for byte
    signatures (with `??` wildcards) that must match exactly once, then decodes pointers and offsets from the
    matched instructions. Results are cached per game build.
@@ -75,96 +102,72 @@ The full explanation, with every hook, signature and engine offset, is in [`docs
 
 ## Building
 
-The build uses [zig](https://ziglang.org/) **0.17.0** as a C++ cross-compiler (bundled clang, lld, libc++ and
-mingw-w64). It builds Windows binaries on Linux, macOS or Windows; no Visual Studio or Windows SDK is needed.
+The build uses [zig](https://ziglang.org/) **0.17** (tested with 0.17.1) as a C++ cross-compiler (bundled clang,
+lld, libc++ and mingw-w64). It builds Windows binaries on Linux, macOS or Windows; no Visual Studio or Windows SDK
+is needed.
 
 ### 1. Get the source
 
 The four libraries in `third_party/` are git submodules pinned to exact upstream commits, so clone with them:
 
 ```sh
-git clone --recurse-submodules <repo-url>
+git clone --recurse-submodules https://github.com/parsaes80/tekken-overlay-rebuild.git
 ```
 
 ### 2. Build
 
 ```sh
-zig build                    # → zig-out/bin/dwmapi.dll and zig-out/bin/TekkenOverlay/ (see "Using the build")
-```
-optional:
-```sh
-zig build test               # scanner and math tests (run through Wine when not on Windows)
-zig build preview            # render the Settings window to zig-out/preview/*.png (Linux + Wine)
-zig build -Dinjector         # also build the optional injector, TekkenOverlay/TekkenOverlay.exe
-zig build -Doptimize=debug   # debug build (default is fast)
+zig build
 ```
 
-The build stops with an error if a submodule is not at its pinned commit; run
-`git submodule update --init --recursive` to fix it.
-
-## Using the build
-
-`zig build` lays out `zig-out/bin/` the way it goes into the game:
+The result in `zig-out/bin/` is laid out the way it goes into the game (see [Installing](#installing)):
 
 ```
 zig-out/bin/
 ├── dwmapi.dll
 └── TekkenOverlay/
     ├── Tekken8Overlay.dll
-    ├── TekkenOverlay.exe      (only with -Dinjector)
     └── assets/                (the overlay saves its pattern cache here)
 ```
 
-1. Copy `dwmapi.dll` and the `TekkenOverlay` folder into the game's exe folder,
-   `TEKKEN 8/Polaris/Binaries/Win64/` (next to `Polaris-Win64-Shipping.exe`).
-2. **Linux / Proton / Steam Deck only:** add this to the game's Steam launch options, so Wine uses the
-   proxy instead of its built-in dwmapi:
-   ```
-   WINEDLLOVERRIDES="dwmapi=n,b" %command%
-   ```
-3. Start Tekken 8 and press **F1**.
+Optional:
 
-No other files are needed. The "Font Size" option uses Windows' Segoe UI, or `assets/fonts/ui.ttf` if you
-add one (see `assets/README.md`).
+```sh
+zig build test               # unit tests (run through Wine when not on Windows)
+zig build preview            # render the Settings window to zig-out/preview/*.png (Linux + Wine)
+zig build -Doptimize=debug   # debug build (default is fast)
+zig build -Dinjector         # also build the original-style injector (not needed)
+```
 
-`dwmapi.dll` is a proxy: the game loads it at startup (it is Windows' desktop-composition library), it passes
-every call on to the real system DLL, and it loads `TekkenOverlay/Tekken8Overlay.dll`. It stays out of the input
-path, so controllers and Steam Input are left alone. To uninstall, delete `dwmapi.dll` and the `TekkenOverlay`
-folder. UE4SS uses the same file name, so the two can't be installed side by side this way.
-
-**Without the proxy:** build with `zig build -Dinjector`, skip `dwmapi.dll` and the launch option,
-start the game, then run `TekkenOverlay/TekkenOverlay.exe` from inside the `TekkenOverlay` folder. Using both is harmless: the
-second copy of the overlay notices the first and unloads itself.
-
-The overlay keeps its settings and `tekken-overlay.log` in `TekkenOverlay/`. Creating an empty file named
-`fps-diag` there adds frame-rate and CPU-cost diagnostics to the log every 5 seconds.
-
-Tested on Linux with Proton. The Windows build should work but has not been run on Windows yet.
+The build stops with an error if a submodule is not at its pinned commit; run
+`git submodule update --init --recursive` to fix it.
 
 ## Differences from the original
 
-- **Same behaviour, not the same bytes.** The original was built with MSVC; this rebuild uses clang, libc++
-  and mingw-w64, so file sizes, layout and imports differ.
+- **Loads without an injector,** through the `dwmapi.dll` proxy.
+- **Added:** the precise frame limiter and Hide All HUD Elements.
+- **Improved:**
+  - Interpolation uses one timing value per frame, taken from the gameplay clock, for the camera, fighters and
+    bones, and restarts after teleports and camera cuts.
+  - Bones are blended with native math instead of a `ProcessEvent` call per bone, which is not safe on Unreal's
+    animation worker threads.
+  - D3D12: one command allocator per back buffer with a fence; only a DIRECT command queue is captured.
+  - Only the engine show flags you change are saved and applied.
 - **Not reconstructed:** "Simplified Stages" (its per-stage geometry tables were not recovered, so the option
   is disabled), the donation reminder pop-up, and the Tekken 7 DLL.
-- **Fixed:**
-  - D3D12: one command allocator per back buffer with a fence; only a DIRECT command queue is captured; ImGui
-    uses the swap chain's real format.
-  - Blueprint classes are re-looked-up after a stage reload, which makes "Disable Character Lights" work on
-    every stage.
-  - Bone interpolation uses native math instead of a `ProcessEvent` call per bone, which is not safe on
-    Unreal's animation worker threads.
-- **Added:** Hide All HUD Elements.
+- **Different toolchain:** the original was built with MSVC; this rebuild uses clang, libc++ and mingw-w64, so
+  file sizes, layout and imports differ.
 
 ## Repository layout
 
 | path | contents |
 |---|---|
-| `injector/` | `TekkenOverlay.exe`: process polling, injection, ejection |
-| `proxy/` | `dwmapi.dll`: loads the overlay with the game (no injector) and forwards dwmapi |
+| `proxy/` | `dwmapi.dll`: loads the overlay with the game and forwards calls to the system dwmapi |
 | `overlay/src/` | `Tekken8Overlay.dll`: startup, D3D12/ImGui hook (`DataAccess/`), the mods (`BusinessLayer/`), the UI (`View/`) |
-| `tests/` | scanner and math tests, UI preview renderer, DLL loader for Wine |
-| `tools/` | signature checker, reverse-engineering helper scripts |
+| `assets/` | files installed as `TekkenOverlay/assets/` |
+| `injector/` | the original's injector, rebuilt; unused unless built with `-Dinjector` |
+| `tests/` | unit tests, UI preview renderer, DLL loader for Wine |
+| `tools/` | signature checker, proxy generator, reverse-engineering helper scripts |
 | `docs/` | reverse-engineering notes, decompiled pseudocode, screenshots |
 | `third_party/` | Dear ImGui, MinHook, yaml-cpp, loguru (submodules) |
 
