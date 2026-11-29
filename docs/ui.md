@@ -1,7 +1,7 @@
 # UI of the original overlay (recovered 2026-10-17 with REA) and how the rebuild reproduces it
 
-- Rebuild code: `overlay/src/View/{MainWindow,Widgets,Pages}.*` and each mod's `DrawSettings()` in
-  `overlay/src/BusinessLayer/*.cpp`.
+- Rebuild code: `overlay/menu/{Menu,Widgets,Pages}.*` and each mod's `DrawSettings()` in
+  `overlay/mods/*.cpp`.
 - Raw pseudocode: `docs/decompiled/<address>.c`.
 - Helper scripts: `tools/re/ui_calls.py` (renames the ImGui calls) and `tools/re/decode_inline_strings.py`.
 - Visual check without the game: `zig build preview` renders `zig-out/preview/preview-*.png` under Wine
@@ -37,7 +37,7 @@
   - Restores the window rects.
   - `Dummy(0,0)`, `EndGroup`.
 - Constants: 0.5 @0x180120838, 4.0 @0x18011fcfc, 35.0 @0x18012083c; "(?)" @0x180138d1e.
-- Rebuild: `TekkenOverlayCommon::View::BeginGroupPanel/EndGroupPanel` in `View/Widgets.cpp`.
+- Rebuild: `BeginGroupPanel/EndGroupPanel` in `menu/Widgets.cpp`.
 
 ## 3. Common idioms (all views)
 - **Help marker:** `SameLine(0,-1); Text("(?)"); if IsItemHovered: BeginTooltip; PushTextWrapPos(FontSize*35);
@@ -202,7 +202,7 @@ EndGroupPanel
   - Colour = (R,G,B signed bytes at +0x34..0x36) / 255, alpha 1.
   - Every 100 frames (counter +0x30) R += 1, G += 2, B += 3 (8-bit wrap).
   - The bytes start at 0, so the text starts black and slowly cycles; negative values clamp to 0.
-- Rebuild: `Credits::DrawWatermark()` (BasicMods.cpp), called from `Tekken8Overlay::RenderFrame`.
+- Rebuild: `Watermark::DrawWatermark()`; the call in `Overlay::RenderFrame` is commented out.
 
 ## 8. Not drawn by this build
 - DonationNotification window "Donation" (draw 0x180053760) is not rebuilt.

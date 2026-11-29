@@ -49,7 +49,7 @@ the **original** `Tekken8Overlay.dll` (image base `0x180000000`) unless stated o
   `FClassParams`, whose first field is `StaticClass`, whose first `lea rdx` is the class name as a wide string.
   This is how the "Hide All HUD Elements" research ruled out the game's own HUD switches (`features.md`).
 - **Runtime facts without a debugger:** when the game's memory cannot be read from outside (e.g. Linux with
-  `ptrace_scope=1`), add counters to the DLL (`Common/Diagnostics`) and run the game with an `fps-diag` file
+  `ptrace_scope=1`), add counters to the DLL (`overlay/core/Diagnostics`) and run the game with an `fps-diag` file
   next to the DLL. Unreal's crash reports (`Saved/Crashes/*/UEMinidump.dmp`) give the faulting address and the
   stack for crashes.
 

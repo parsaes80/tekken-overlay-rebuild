@@ -15,15 +15,16 @@
 #include <windows.h>
 #include <vector>
 
-#include "BusinessLayer/Mods.h"
-#include "BusinessLayer/SettingsManager.h"
-#include "Common/Paths.h"
-#include "DataAccess/Gateways.h"
-#include "View/MainWindow.h"
-#include "View/Pages.h"
-#include "View/Widgets.h"
+#include "core/Paths.h"
+#include "core/SettingsFile.h"
+#include "game/Gameplay.h"
+#include "game/GameThread.h"
+#include "menu/Menu.h"
+#include "menu/Pages.h"
+#include "menu/Widgets.h"
+#include "mods/Watermark.h"
 
-using namespace Tekken8Overlay;
+using namespace overlay;
 
 // The preview has no DX12 backend; the font changer only calls this to rebuild the GPU font texture.
 void ImGui_ImplDX12_InvalidateDeviceObjects() {}
@@ -84,7 +85,7 @@ struct Canvas {
 int main(int argc, char** argv)
 {
     if (argc < 3) { std::puts("usage: ui_preview <settings.yaml> <out-prefix>"); return 1; }
-    TekkenOverlayCommon::Paths::Initialize(GetModuleHandleA(nullptr));
+    overlay::Paths::Initialize(GetModuleHandleA(nullptr));
 
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -96,28 +97,27 @@ int main(int argc, char** argv)
     io.Fonts->GetTexDataAsRGBA32(&pixels, &tw, &th);
     io.Fonts->SetTexID((ImTextureID)1);
 
-    DataAccess::UnrealEngineGateway engine((void*)&StubGameModeTick);
-    DataAccess::TekkenGateway tekken((void*)&StubTekkenTick, nullptr, nullptr);
-    TekkenOverlayCommon::BusinessLayer::SettingsManager settings(std::filesystem::path(argv[1]).wstring());
+    GameThread engine((void*)&StubGameModeTick);
+    Gameplay tekken((void*)&StubTekkenTick, nullptr, nullptr);
+    overlay::SettingsFile settings(std::filesystem::path(argv[1]).wstring());
 
-    using namespace BusinessLayer;
-    auto display = std::make_shared<DisplaySettings>(engine, tekken);
-    auto fps = std::make_shared<FPSUnlocker>(tekken, nullptr);
-    auto font = std::make_shared<DefaultFontChanger>();
-    auto perf = std::make_shared<PerformanceStages>(engine, tekken, nullptr);
-    auto flags = std::make_shared<EngineFlags>(engine, nullptr, 0, 0);
-    auto fov = std::make_shared<FOVChanger>(engine, nullptr);
+    auto display = std::make_shared<GraphicsSettings>(engine, tekken);
+    auto fps = std::make_shared<FpsUnlocker>(tekken, nullptr);
+    auto font = std::make_shared<MenuFont>();
+    auto perf = std::make_shared<PerformanceTweaks>(engine, tekken, nullptr);
+    auto flags = std::make_shared<ShowFlags>(engine, nullptr, 0, 0);
+    auto fov = std::make_shared<FovChanger>(engine, nullptr);
     auto lag = std::make_shared<NetworkLag>(nullptr);
-    auto console = std::make_shared<AddConsoleMod>(engine);
+    auto console = std::make_shared<Console>(engine);
     auto interp = std::make_shared<Interpolation>(engine, tekken, nullptr, nullptr, nullptr);
-    auto credits = std::make_shared<Credits>(*display);
-    std::vector<std::shared_ptr<TekkenOverlayCommon::BusinessLayer::ModBase>> mods { display, fps, font, perf, flags, fov, lag, console, interp, credits };
+    auto credits = std::make_shared<Watermark>(*display);
+    std::vector<std::shared_ptr<overlay::Mod>> mods { display, fps, font, perf, flags, fov, lag, console, interp, credits };
     for (auto& mod : mods) mod->Load(settings.Section(mod->SettingsKey()));
 
-    View::Pages pages { fps.get(), interp.get(), fov.get(), font.get(), display.get(), perf.get(), flags.get(), lag.get(), console.get() };
-    TekkenOverlayCommon::View::MainWindow window;
-    window.AddSection("Display Settings", [pages] { View::DrawDisplaySettingsPage(pages); });
-    window.AddSection("Misc", [pages] { View::DrawMiscPage(pages); });
+    Pages pages { fps.get(), interp.get(), fov.get(), font.get(), display.get(), perf.get(), flags.get(), lag.get(), console.get() };
+    overlay::Menu window;
+    window.AddSection("Display Settings", [pages] { DrawDisplaySettingsPage(pages); });
+    window.AddSection("Misc", [pages] { DrawMiscPage(pages); });
     window.SetVisible(true);
 
     const char* names[] = { "display-settings", "misc", "engine-show-flags" };
@@ -136,9 +136,9 @@ int main(int argc, char** argv)
                 ImGui::SetNextWindowPos(ImVec2(10, 10));
                 ImGui::SetNextWindowSize(ImVec2(940, 1440));
                 ImGui::Begin("Engine Show Flags preview");
-                TekkenOverlayCommon::View::BeginGroupPanel("Engine Show Flags", "tooltip");
+                overlay::BeginGroupPanel("Engine Show Flags", "tooltip");
                 flags->DrawSettings();
-                TekkenOverlayCommon::View::EndGroupPanel();
+                overlay::EndGroupPanel();
                 ImGui::End();
             }
             ImGui::Render();

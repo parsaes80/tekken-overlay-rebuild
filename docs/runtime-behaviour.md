@@ -80,7 +80,7 @@ comiss [rdi+idx], xmm9   ; value > 0 ? return value : return fallback (xmm6)
 - **In practice the original keeps the high FPS in menus too.** The 60.0 path (TekkenGateway signals
   +0x10/+0x18) therefore does not fire on a normal menu return, or fires rarely. What emits +0x10/+0x18 was
   never identified (no pattern-backed hook found for them; the FightExit/RoundEnd descriptors are empty).
-- **The rebuild** (`FPSUnlocker::Apply`, `BasicMods.cpp`) writes the configured FPS every frame from the first
+- **The rebuild** (`FpsUnlocker::Apply`) writes the configured FPS every frame from the first
   frame on, which matches the original's observed behaviour.
 
 ### 2.3 Precise frame limiter (rebuild-only, default on)
@@ -88,8 +88,8 @@ Letting Unreal limit (`t.MaxFPS`) gives uneven frame times: it sleeps on the gam
 milliseconds, measured from "now". Under Wine `Sleep` rounds to ~1 ms, so 144 fps comes out as a mix of
 6/7/8 ms frames, and the pacing happens at the start of the game thread's frame instead of at Present.
 With "Precise frame limiter (RTSS-style)" (`UsePreciseFrameLimiter: true`), `Apply` writes 1000 to Unreal's
-cap so it never waits, and `Common/FramePacer` limits to the configured FPS instead:
-- Called from `D3D12RenderingEventDispatcher::BeforePresent`, after the overlay has drawn and immediately
+cap so it never waits, and `FramePacer` limits to the configured FPS instead:
+- Called from `D3D12Hook::BeforePresent`, after the overlay has drawn and immediately
   before the game's `Present`, on the presenting thread.
 - Fixed schedule: `next += interval`; if a frame is more than one interval late, the schedule restarts from now
   (no burst of catch-up frames).
@@ -162,7 +162,7 @@ calls `TLerp(mode 0 = QuatInterp)`.
 same time. The original's ProcessEvent wrapper saves `UFunction::FunctionFlags`, ORs in `FUNC_Native` and
 restores it afterwards. On a shared UFunction from two threads that can leave the flag permanently set.
 
-The rebuild therefore does the TLerp math natively in `BusinessLayer/TransformMath.h`:
+The rebuild therefore does the TLerp math natively in `game/UnrealMath.h`:
 - normalise both quaternions
 - `FQuat::FastLerp` with the dot-product sign bias, then normalise
 - linear translation and scale
@@ -178,10 +178,10 @@ different moments of a frame (and bones on worker threads), so the camera, fight
 slightly different instants, and the leftover time varied frame to frame (judder).
 
 The rebuild instead:
-- **Publishes one `{tick, alpha}` per frame** from the Tekken tick hook (`TekkenGateway::Visual()`, one 64-bit
+- **Publishes one `{tick, alpha}` per frame** from the Tekken tick hook (`Gameplay::Visual()`, one 64-bit
   atomic). `tick` counts gameplay steps; alpha is the accumulator's leftover time ÷ step, and 1 while a step
   runs (transforms written inside a step are its end state).
-- **Blends only consecutive ticks** (`BusinessLayer/InterpolationHistory.h`). After a gap, the real state is
+- **Blends only consecutive ticks** (`mods/InterpolationHistory.h`). After a gap, the real state is
   shown and the history restarts.
 - **Restarts instead of blending** when a fighter or the camera moves over 2 m or turns over 45° in one tick
   (round resets, camera cuts), on sweep or `ResetPhysics` moves, on non-finite values, and when a skeleton's
@@ -219,7 +219,7 @@ The rebuild instead:
   - custom-config text
   - each checkbox's on- or off-signal
 - So **the original re-applies all display settings at every fight start**, and the rebuild's
-  `DisplaySettings::ApplyAll` on `TekkenGateway::FightStart` matches.
+  `GraphicsSettings::ApplyAll` on `Gameplay::FightStart` matches.
 - **Small known difference, intentionally left:**
   - The original also fires the *off* path for unchecked boxes. For example, with "Disable Other Lights"
     unchecked it runs the re-show-lights action.
@@ -261,5 +261,5 @@ An empty file `fps-diag` next to the DLL enables `[fps-diag]` lines in `tekken-o
 - interpolation rates: camera, actors, animation-hook calls, bone blends and bone count
 - a "fight start" line with each fighter's mesh and bone count
 
-The code is in `overlay/src/Common/Diagnostics.*`. View it live with
+The code is in `overlay/core/Diagnostics.*`. View it live with
 `tail -f "<overlay folder>/tekken-overlay.log" | grep fps-diag`.

@@ -6,11 +6,9 @@
 #include <cstdio>
 #include <string>
 
-namespace {
+static HMODULE g_self;
 
-HMODULE g_self;
-
-std::wstring OwnDirectory()
+static std::wstring OwnDirectory()
 {
     wchar_t path[MAX_PATH];
     const DWORD length = GetModuleFileNameW(g_self, path, MAX_PATH);
@@ -19,9 +17,9 @@ std::wstring OwnDirectory()
 }
 
 //===== Diagnostics: TekkenOverlay\dwmapi-proxy.log, only when TekkenOverlay\fps-diag exists =====
-HANDLE g_log = INVALID_HANDLE_VALUE;
+static HANDLE g_log = INVALID_HANDLE_VALUE;
 
-void Log(const char* format, ...)
+static void Log(const char* format, ...)
 {
     if (g_log == INVALID_HANDLE_VALUE)
         return;
@@ -37,7 +35,7 @@ void Log(const char* format, ...)
     WriteFile(g_log, line, length, &written, nullptr);
 }
 
-DWORD WINAPI LoadOverlay(LPVOID)
+static DWORD WINAPI LoadOverlay(LPVOID)
 {
     const std::wstring overlay = OwnDirectory() + L"\\TekkenOverlay\\Tekken8Overlay.dll";
     if (GetFileAttributesW(overlay.c_str()) == INVALID_FILE_ATTRIBUTES)
@@ -48,8 +46,6 @@ DWORD WINAPI LoadOverlay(LPVOID)
         Log("overlay loaded: %ls", overlay.c_str());
     return 0;
 }
-
-} // namespace
 
 #define X(index, ordinal, name, symbol) +1
 constexpr int ExportCount = 0

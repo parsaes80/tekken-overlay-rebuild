@@ -2,18 +2,18 @@
 // that FindUniquePattern + ResolveAddress/ResolveStructOffset decode them like the original.
 #include <cstdio>
 #include <cstring>
-#include "DataAccess/Memory.h"
-#include "Common/Paths.h"
+#include "core/Memory.h"
+#include "core/Paths.h"
 #include <windows.h>
 
-using namespace TekkenOverlayCommon::DataAccess;
+using namespace overlay;
 
 unsigned char g_code[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0x48, 0x8B, 0x05, 0, 0, 0, 0, 0x0F, 0x10, 0x81, 0x34, 0x12, 0, 0, 0xCA, 0xFE };
 volatile int g_target = 1234;
 
 int main()
 {
-    TekkenOverlayCommon::Paths::Initialize(GetModuleHandleA(nullptr));
+    overlay::Paths::Initialize(GetModuleHandleA(nullptr));
     int failures = 0;
     auto check = [&](bool ok, const char* what) { printf("%s %s\n", ok ? "PASS" : "FAIL", what); failures += !ok; };
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline check: run every pattern from overlay/src/DataAccess/GameAddresses.cpp against a
+"""Offline check: run every pattern from overlay/game/GameAddresses.cpp against a
 Polaris-Win64-Shipping.exe on disk, the way the overlay does in memory (unique hit required,
 then rip-relative decode). Usage: python3 -I check_patterns.py <game exe> <GameAddresses.cpp>"""
 import re, struct, sys

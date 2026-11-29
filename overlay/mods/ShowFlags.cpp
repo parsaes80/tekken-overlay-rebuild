@@ -1,0 +1,191 @@
+#include "mods/ShowFlags.h"
+
+#include <imgui.h>
+
+#include <cstring>
+
+#include "core/Memory.h"
+#include "core/SettingsFile.h"
+#include "game/Unreal.h"
+
+namespace overlay {
+
+using unreal::Field;
+
+// In bit order: 3 x 32-bit words of FEngineShowFlags.
+const char* const ShowFlagNames[ShowFlags::FlagCount] = {
+    // word 0
+    "PostProcessing", "Bloom", "LocalExposure", "AntiAliasing", "TemporalAA", "AmbientCubemap", "EyeAdaptation",
+    "GlobalIllumination", "Vignette", "AmbientOcclusion", "Decals", "OnScreenDebug", "VisualizeNanite",
+    "VisualizeLumen", "VisualizeSubstrate", "VisualizeGroom", "VisualizeVirtualShadowMap", "PointLights",
+    "SpotLights", "RectLights", "DepthOfField", "MotionBlur", "CameraInterpolation", "ToneCurve",
+    "SeparateTranslucency", "ScreenPercentage", "ReflectionEnvironment", "Specular", "ScreenSpaceReflections",
+    "LumenReflections", "ContactShadows", "RayTracedDistanceFieldShadows",
+    // word 1
+    "CapsuleShadows", "VolumetricLightmap", "IndirectLightingCache", "TexturedLightProfiles", "LightFunctions",
+    "NaniteMeshes", "InstancedStaticMeshes", "InstancedFoliage", "InstancedGrass", "DynamicShadows", "Particles",
+    "SkeletalMeshes", "Translucency", "LOD", "Lighting", "DeferredLighting", "StaticMeshes", "Landscape", "Fog",
+    "Game", "BSP", "LightShafts", "Atmosphere", "TextRender", "Rendering", "HMDDistortion", "StereoRendering",
+    "DistanceCulledPrimitives", "SkyLighting", "Paper2DSprites", "ScreenSpaceAO", "DistanceFieldAO",
+    // word 2
+    "LumenGlobalIllumination", "VolumetricFog", "WidgetComponents", "MediaPlanes", "PathTracing",
+    "VisualizeCalibrationColor", "VisualizeCalibrationGrayscale", "VisualizeCalibrationCustom", "LumenScreenTraces",
+    "LumenDetailTraces", "LumenGlobalTraces", "LumenFarFieldTraces", "LumenSecondaryBounces",
+    "LumenShortRangeAmbientOcclusion", "ShaderPrint"
+};
+// View-mode options from the static list at 0x18016e498: { EViewModeIndex, name, tooltip }.
+constexpr int ViewModeValues[] = { 2 /*VMI_Unlit*/, 3 /*VMI_Lit*/ };
+static std::vector<DropDownMenu::Option> ViewModeOptions()
+{
+    return { { "Unlit", "Unlit." }, { "Lit", "Lit." } };
+}
+static int ViewModeToMenuIndex(int viewMode)
+{
+    return viewMode == ViewModeValues[0] ? 0 : 1;
+}
+
+// The checkboxes, in two columns; flags not listed are saved and applied but have no checkbox.
+const char* const ColumnOne[] = { "PostProcessing", "Bloom", "LocalExposure", "AntiAliasing", "TemporalAA",
+    "AmbientCubemap", "EyeAdaptation", "Vignette", "Decals", "OnScreenDebug", "VisualizeNanite", "VisualizeLumen",
+    "VisualizeSubstrate", "VisualizeGroom", "VisualizeVirtualShadowMap", "PointLights", "SpotLights", "RectLights",
+    "DepthOfField", "MotionBlur", "CameraInterpolation", "ToneCurve", "SeparateTranslucency", "ScreenPercentage",
+    "ReflectionEnvironment", "Specular", "ScreenSpaceReflections", "LumenReflections", "ContactShadows",
+    "RayTracedDistanceFieldShadows", "CapsuleShadows", "VolumetricLightmap", "IndirectLightingCache",
+    "TexturedLightProfiles", "LightFunctions", "NaniteMeshes" };
+const char* const ColumnTwo[] = { "InstancedStaticMeshes", "InstancedFoliage", "InstancedGrass", "DynamicShadows",
+    "Particles", "SkeletalMeshes", "DeferredLighting", "Landscape", "LightShafts", "Atmosphere", "TextRender",
+    "DistanceCulledPrimitives", "SkyLighting", "Paper2DSprites", "ScreenSpaceAO", "DistanceFieldAO",
+    "LumenGlobalIllumination", "VolumetricFog", "WidgetComponents", "MediaPlanes", "PathTracing",
+    "VisualizeCalibrationColor", "VisualizeCalibrationGrayscale", "VisualizeCalibrationCustom", "LumenScreenTraces",
+    "LumenDetailTraces", "LumenGlobalTraces", "LumenFarFieldTraces", "LumenSecondaryBounces",
+    "LumenShortRangeAmbientOcclusion", "ShaderPrint" };
+
+static int FlagIndex(const char* name)
+{
+    for (int i = 0; i < ShowFlags::FlagCount; ++i)
+        if (ShowFlagNames[i] && std::strcmp(ShowFlagNames[i], name) == 0)
+            return i;
+    return -1;
+}
+
+ShowFlags::ShowFlags(GameThread& gameThread, void* applyViewMode, int64_t viewModeIndexOffset,
+                     int64_t engineShowFlagsOffset)
+    : m_gameThread(gameThread), m_applyViewMode(applyViewMode), m_viewModeIndexOffset(viewModeIndexOffset),
+      m_engineShowFlagsOffset(engineShowFlagsOffset),
+      m_viewModeMenu("##ViewModes", ViewModeOptions(), 1, DropDownWidth, "View Modes")
+{
+    gameThread.PostTick.Connect([this] {
+        // Not earlier: writing show flags while the renderer starts up crashed the game.
+        static bool applied = false;
+        if (applied || !LiveFlags() || std::chrono::steady_clock::now() - m_created < std::chrono::seconds(5))
+            return;
+        void* world = unreal::GetWorld();
+        if (!world || unreal::GetName(world) == "Boot")
+            return;
+        applied = true;
+        ApplyAll();
+    });
+}
+
+uint32_t* ShowFlags::LiveFlags() const
+{
+    void* viewport = unreal::GetGameViewport();
+    if (!viewport || m_engineShowFlagsOffset <= 0 || !IsReadable(viewport, m_engineShowFlagsOffset + 12))
+        return nullptr;
+    return &Field<uint32_t>(viewport, m_engineShowFlagsOffset);
+}
+
+// Format 2 stores only what the user changed; from older files only flags turned off are kept.
+constexpr int SettingsFormat = 2;
+
+void ShowFlags::Load(const YAML::Node& section)
+{
+    const bool onlyChanges = Get(section, "Format", 1) >= SettingsFormat;
+    m_viewModeIndex = Get(section, "ViewModeIndex", 3);
+    m_viewModeChosen = onlyChanges && section && section["ViewModeIndex"];
+    m_viewModeMenu.SetSelected(ViewModeToMenuIndex(m_viewModeIndex));
+    for (int i = 0; i < FlagCount; ++i) {
+        const bool stored = ShowFlagNames[i] && section && section[ShowFlagNames[i]];
+        m_flags[i] = ShowFlagNames[i] ? Get(section, ShowFlagNames[i], true) : true;
+        m_loaded[i] = stored && (onlyChanges || !m_flags[i]);
+    }
+}
+
+void ShowFlags::Save(YAML::Node section) const
+{
+    section["Format"] = SettingsFormat;
+    if (m_viewModeChosen)
+        section["ViewModeIndex"] = m_viewModeIndex;
+    else if (section["ViewModeIndex"])
+        section.remove("ViewModeIndex");
+    for (int i = 0; i < FlagCount; ++i) {
+        if (!ShowFlagNames[i])
+            continue;
+        if (m_loaded[i])
+            section[ShowFlagNames[i]] = m_flags[i];
+        else if (section[ShowFlagNames[i]])
+            section.remove(ShowFlagNames[i]);
+    }
+}
+
+void ShowFlags::ApplyAll()
+{
+    m_gameThread.Run([this] {
+        uint32_t* flags = LiveFlags();
+        if (!flags)
+            return;
+        if (m_viewModeChosen && m_applyViewMode && m_viewModeIndexOffset > 0
+            && Field<int>(unreal::GetGameViewport(), m_viewModeIndexOffset) != m_viewModeIndex) {
+            using ApplyViewModeFn = void (*)(int viewMode, bool perspective, uint32_t* showFlags);
+            reinterpret_cast<ApplyViewModeFn>(m_applyViewMode)(m_viewModeIndex, true, flags);
+            Field<int>(unreal::GetGameViewport(), m_viewModeIndexOffset) = m_viewModeIndex;
+        }
+        for (int i = 0; i < FlagCount; ++i)
+            if (m_loaded[i]) {
+                uint32_t& word = flags[i / 32];
+                word = (word & ~(1u << (i % 32))) | (uint32_t(m_flags[i]) << (i % 32));
+            }
+    });
+}
+
+void ShowFlags::DrawSettings()
+{
+    uint32_t* flags = LiveFlags();
+    DisabledScope unavailable(!flags);
+    if (m_viewModeMenu.Draw()) {
+        m_viewModeIndex = ViewModeValues[m_viewModeMenu.Selected()];
+        m_viewModeChosen = true;
+        ApplyAll();
+    }
+
+    auto checkbox = [&](const char* name) {
+        const int i = FlagIndex(name);
+        if (i < 0)
+            return;
+        bool value = flags ? ((flags[i / 32] >> (i % 32)) & 1) : m_flags[i];
+        if (ImGui::Checkbox(name, &value)) {
+            m_flags[i] = value;
+            m_loaded[i] = true;
+            if (flags)
+                flags[i / 32] = (flags[i / 32] & ~(1u << (i % 32))) | (uint32_t(value) << (i % 32));
+        }
+    };
+    ImGui::BeginGroup();
+    for (const char* name : ColumnOne)
+        checkbox(name);
+    ImGui::EndGroup();
+    ImGui::SameLine();
+    ImGui::BeginGroup();
+    for (const char* name : ColumnTwo)
+        checkbox(name);
+    ImGui::EndGroup();
+
+    if (ImGui::Button("Restore To Defaults")) { // FUN_18001f270
+        m_viewModeIndex = 3;
+        m_viewModeMenu.SetSelected(ViewModeToMenuIndex(3));
+        m_flags.fill(true);
+        ApplyAll();
+    }
+}
+
+} // namespace overlay

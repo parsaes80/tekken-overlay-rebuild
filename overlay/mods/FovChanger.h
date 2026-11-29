@@ -1,0 +1,31 @@
+#pragma once
+// Field of view and aspect ratio, set right before the projection matrix is computed.
+
+#include <memory>
+
+#include "game/GameThread.h"
+#include "mods/Mod.h"
+
+namespace overlay {
+
+class FovChanger : public Mod {
+public:
+    FovChanger(GameThread& gameThread, void* calculateProjectionMatrixGivenView);
+    const char* SettingsKey() const override { return "Tekken8Overlay::BusinessLayer::FOVChanger"; }
+    void Load(const YAML::Node& section) override;
+    void Save(YAML::Node section) const override;
+    void DrawSettings() override;
+
+private:
+    void ApplyAspectRatioConstraint();
+    void ApplyPreserveYFOV();
+    GameThread& m_gameThread;
+    std::shared_ptr<void> m_hook;
+    bool m_enabled = false;
+    bool m_unlockAspectRatio = false;
+    bool m_preserveYFOV = false;
+    float m_wantedFOV = -1.0f;
+    float m_cameraAspectRatio = -1.0f;
+};
+
+} // namespace overlay

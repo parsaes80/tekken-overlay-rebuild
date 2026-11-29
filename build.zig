@@ -1,5 +1,5 @@
 // Zig build of the Tekken Overlay rebuild.
-// Written for zig 0.17.0; the build-script API changes between zig releases.
+// Written for zig 0.17; the build-script API changes between zig releases.
 //
 //   zig build                          -> zig-out/bin/dwmapi.dll, zig-out/bin/TekkenOverlay/
 //   zig build -Dinjector               also builds the optional injector, TekkenOverlay.exe
@@ -7,7 +7,7 @@
 //   zig build preview [-Dpreview-settings=<yaml>]  -> zig-out/preview/preview-*.png (Linux + Wine)
 //   zig build -Doptimize=debug         (default fast)
 //
-// There is no globbing: when adding a .cpp file to overlay/src, add it to `overlay_sources` below.
+// There is no globbing: when adding a .cpp file to overlay, add it to `overlay_sources` below.
 const std = @import("std");
 
 const yaml_cpp_sources = [_][]const u8{
@@ -19,25 +19,34 @@ const yaml_cpp_sources = [_][]const u8{
     "simplekey.cpp",   "singledocparser.cpp", "stream.cpp",      "tag.cpp",
 };
 
-// Everything in overlay/src except dllmain.cpp (that goes into the DLL itself).
+// Everything in overlay except dllmain.cpp (that goes into the DLL itself).
 const overlay_sources = [_][]const u8{
-    "BusinessLayer/BasicMods.cpp",
-    "BusinessLayer/DisplayMods.cpp",
-    "BusinessLayer/Interpolation.cpp",
-    "BusinessLayer/SettingsManager.cpp",
-    "Common/Diagnostics.cpp",
-    "Common/FramePacer.cpp",
-    "Common/Paths.cpp",
-    "DataAccess/D3D12RenderingEventDispatcher.cpp",
-    "DataAccess/GameAddresses.cpp",
-    "DataAccess/Gateways.cpp",
-    "DataAccess/Memory.cpp",
-    "DataAccess/UnrealEngine.cpp",
-    "DataAccess/WindowProcedureHandler.cpp",
-    "Tekken8Overlay.cpp",
-    "View/MainWindow.cpp",
-    "View/Pages.cpp",
-    "View/Widgets.cpp",
+    "core/Diagnostics.cpp",
+    "core/FramePacer.cpp",
+    "core/Memory.cpp",
+    "core/Paths.cpp",
+    "core/SettingsFile.cpp",
+    "game/GameAddresses.cpp",
+    "game/Gameplay.cpp",
+    "game/GameThread.cpp",
+    "game/Unreal.cpp",
+    "menu/Menu.cpp",
+    "menu/Pages.cpp",
+    "menu/Widgets.cpp",
+    "mods/Console.cpp",
+    "mods/FovChanger.cpp",
+    "mods/FpsUnlocker.cpp",
+    "mods/GraphicsSettings.cpp",
+    "mods/HudHider.cpp",
+    "mods/Interpolation.cpp",
+    "mods/MenuFont.cpp",
+    "mods/NetworkLag.cpp",
+    "mods/PerformanceTweaks.cpp",
+    "mods/ShowFlags.cpp",
+    "mods/Watermark.cpp",
+    "Overlay.cpp",
+    "render/D3D12Hook.cpp",
+    "render/WindowHook.cpp",
 };
 
 const common_defines = [_][]const u8{ "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX" };
@@ -137,9 +146,9 @@ pub fn build(b: *std.Build) void {
     loguru.root_module.addCMacro("LOGURU_WITH_STREAMS", "1");
     loguru.root_module.addCMacro("LOGURU_STACKTRACES", "0");
 
-    // ---- overlay_core: all of overlay/src except DllMain (shared by the DLL, tests, preview) --
-    const core = ctx.staticLibrary("overlay_core", "overlay/src", &overlay_sources, &project_cxx_flags);
-    core.root_module.addIncludePath(b.path("overlay/src"));
+    // ---- overlay_core: all of overlay except DllMain (shared by the DLL, tests, preview) --
+    const core = ctx.staticLibrary("overlay_core", "overlay", &overlay_sources, &project_cxx_flags);
+    core.root_module.addIncludePath(b.path("overlay"));
     ctx.addThirdPartyIncludes(core.root_module);
 
     const linkCore = struct {
@@ -151,8 +160,8 @@ pub fn build(b: *std.Build) void {
 
     // ---- Tekken8Overlay.dll -----------------------------------------------------------------
     const dll_module = ctx.module();
-    dll_module.addCSourceFiles(.{ .root = b.path("overlay/src"), .files = &.{"dllmain.cpp"}, .flags = &project_cxx_flags });
-    dll_module.addIncludePath(b.path("overlay/src"));
+    dll_module.addCSourceFiles(.{ .root = b.path("overlay"), .files = &.{"dllmain.cpp"}, .flags = &project_cxx_flags });
+    dll_module.addIncludePath(b.path("overlay"));
     ctx.addThirdPartyIncludes(dll_module);
     linkCore(dll_module, &core_libs);
     dll_module.linkLibrary(imgui_backends);
@@ -184,15 +193,14 @@ pub fn build(b: *std.Build) void {
         b.getInstallStep().dependOn(&b.addInstallArtifact(exe, .{ .dest_dir = .{ .override = overlay_dir }, .pdb_dir = .disabled }).step);
         injector = exe;
     }
-    b.installDirectory(.{ .source_dir = b.path("assets"), .install_dir = overlay_dir, .install_subdir = "assets" });
 
     // ---- tests: zig build test ----------------------------------------------------------------
     const test_step = b.step("test", "Build and run the scanner, math, frame pacer and proxy tests (via Wine off Windows)");
     const host_is_windows = b.graph.host.result.os.tag == .windows;
-    for ([_][]const u8{ "scanner_test", "transform_math_test", "frame_pacer_test", "interpolation_test", "engine_flags_test" }) |name| {
+    for ([_][]const u8{ "scanner_test", "transform_math_test", "frame_pacer_test", "interpolation_test", "show_flags_test" }) |name| {
         const m = ctx.module();
         m.addCSourceFiles(.{ .root = b.path("tests"), .files = &.{b.fmt("{s}.cpp", .{name})}, .flags = &project_cxx_flags });
-        m.addIncludePath(b.path("overlay/src"));
+        m.addIncludePath(b.path("overlay"));
         ctx.addThirdPartyIncludes(m);
         linkCore(m, &core_libs);
         const t = b.addExecutable(.{ .name = name, .root_module = m });
@@ -203,7 +211,7 @@ pub fn build(b: *std.Build) void {
             break :blk r;
         };
         // Inherit stdio: the step then fails only on a non-zero exit code. (In "check" mode the
-        // programs' log lines on stderr, e.g. loguru's "Failed to find assets folder", fail the step.)
+        // programs' log lines on stderr, e.g. loguru's warnings, fail the step.)
         run.stdio = .inherit;
         test_step.dependOn(&run.step);
     }
@@ -237,7 +245,7 @@ pub fn build(b: *std.Build) void {
     // ---- UI preview: zig build preview ----------------------------------------------------------
     const preview_module = ctx.module();
     preview_module.addCSourceFiles(.{ .root = b.path("tests"), .files = &.{"ui_preview.cpp"}, .flags = &project_cxx_flags });
-    preview_module.addIncludePath(b.path("overlay/src"));
+    preview_module.addIncludePath(b.path("overlay"));
     ctx.addThirdPartyIncludes(preview_module);
     linkCore(preview_module, &core_libs);
     const ui_preview = b.addExecutable(.{ .name = "ui_preview", .root_module = preview_module });

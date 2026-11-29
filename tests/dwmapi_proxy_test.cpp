@@ -6,17 +6,15 @@
 #include <cstdio>
 #include <string>
 
-namespace {
+static int g_failures = 0;
 
-int g_failures = 0;
-
-void Check(bool ok, const char* what)
+static void Check(bool ok, const char* what)
 {
     std::printf("%s %s\n", ok ? "PASS" : "FAIL", what);
     g_failures += !ok;
 }
 
-std::wstring Widen(const char* text)
+static std::wstring Widen(const char* text)
 {
     wchar_t buffer[MAX_PATH];
     MultiByteToWideChar(CP_UTF8, 0, text, -1, buffer, MAX_PATH);
@@ -29,8 +27,6 @@ struct TimingInfo { // DWM_TIMING_INFO is 0x120 bytes; only cbSize is read here
     UINT32 cbSize;
     BYTE rest[0x120 - sizeof(UINT32)];
 };
-
-} // namespace
 
 int main(int argc, char** argv)
 {

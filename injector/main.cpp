@@ -23,8 +23,6 @@
 #include <string>
 #include <vector>
 
-namespace {
-
 const DWORD kPollIntervalMs = 1000; // .data:0x14000b000
 
 const std::string kTekken7Process = "TekkenGame-Win64-Shipping.exe";
@@ -33,11 +31,11 @@ const std::string kTekken7Dll = "Tekken7Overlay.dll";
 const std::string kTekken8Dll = "Tekken8Overlay.dll";
 const std::vector<std::string> kWatchedProcesses = { kTekken7Process, kTekken8Process };
 
-HANDLE g_process = nullptr;  // .data:0x14000b340
-std::string g_injectedDll;   // .data:0x14000b008 - remembered for ejection
+static HANDLE g_process = nullptr;  // .data:0x14000b340
+static std::string g_injectedDll;   // .data:0x14000b008 - remembered for ejection
 
 // FUN_140001000
-bool InjectDll(const char* dllPath, HANDLE process)
+static bool InjectDll(const char* dllPath, HANDLE process)
 {
     char fullPath[1024];
     GetFullPathNameA(dllPath, sizeof(fullPath), fullPath, nullptr);
@@ -59,7 +57,7 @@ bool InjectDll(const char* dllPath, HANDLE process)
 }
 
 // FUN_140001140
-bool EjectDll(const char* moduleName, HANDLE process)
+static bool EjectDll(const char* moduleName, HANDLE process)
 {
     HMODULE modules[0x2000 / sizeof(HMODULE)];
     DWORD needed = 0;
@@ -88,7 +86,7 @@ bool EjectDll(const char* moduleName, HANDLE process)
 }
 
 // FUN_140001630
-void InjectAndRemember(HANDLE process, const std::string& dll)
+static void InjectAndRemember(HANDLE process, const std::string& dll)
 {
     printf("Injecting DLL... ");
     if (!InjectDll(dll.c_str(), process)) {
@@ -102,7 +100,7 @@ void InjectAndRemember(HANDLE process, const std::string& dll)
 // FUN_140001810 - OnProcessFound. The original converts the image path to UTF-16,
 // takes the filename (everything after the last '\\' or '/'), converts back to
 // the ACP and picks the DLL by substring match.
-void OnProcessFound(HANDLE process)
+static void OnProcessFound(HANDLE process)
 {
     g_process = process;
 
@@ -120,13 +118,13 @@ void OnProcessFound(HANDLE process)
 }
 
 // LAB_1400020d0 - OnProcessLost
-void OnProcessLost(HANDLE)
+static void OnProcessLost(HANDLE)
 {
     g_process = nullptr;
 }
 
 // FUN_1400020e0 - CTRL_C_EVENT (0) or CTRL_CLOSE_EVENT (2)
-BOOL WINAPI ConsoleCtrlHandler(DWORD ctrlType)
+static BOOL WINAPI ConsoleCtrlHandler(DWORD ctrlType)
 {
     if ((ctrlType & ~2u) == 0 && g_process) {
         printf("Ejecting DLL... ");
@@ -135,14 +133,14 @@ BOOL WINAPI ConsoleCtrlHandler(DWORD ctrlType)
     return FALSE;
 }
 
-bool EndsWith(const char* str, const char* suffix)
+static bool EndsWith(const char* str, const char* suffix)
 {
     size_t strLen = strlen(str), sufLen = strlen(suffix);
     return sufLen <= strLen && memcmp(str + strLen - sufLen, suffix, sufLen) == 0;
 }
 
 // FUN_140003d10 - never returns
-[[noreturn]] void WatchProcesses(const std::vector<std::string>& names, DWORD intervalMs,
+[[noreturn]] static void WatchProcesses(const std::vector<std::string>& names, DWORD intervalMs,
                                  void (*onFound)(HANDLE), void (*onLost)(HANDLE))
 {
     HANDLE process = nullptr;
@@ -200,8 +198,6 @@ bool EndsWith(const char* str, const char* suffix)
         }
     }
 }
-
-} // namespace
 
 // FUN_140002150
 int main()

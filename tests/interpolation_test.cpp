@@ -3,25 +3,23 @@
 #include <cmath>
 #include <cstdio>
 
-#include "BusinessLayer/InterpolationHistory.h"
+#include "mods/InterpolationHistory.h"
 
-namespace {
+namespace History = overlay::InterpolationHistory;
+using unreal::FRotator;
+using unreal::FVector;
 
-namespace History = Tekken8Overlay::BusinessLayer::InterpolationHistory;
-using T8SDK::FRotator;
-using T8SDK::FVector;
+static int g_failures = 0;
 
-int g_failures = 0;
-
-void Check(bool ok, const char* what)
+static void Check(bool ok, const char* what)
 {
     std::printf("%s %s\n", ok ? "PASS" : "FAIL", what);
     g_failures += !ok;
 }
 
-bool Near(double a, double b) { return std::fabs(a - b) < 1e-6; }
+static bool Near(double a, double b) { return std::fabs(a - b) < 1e-6; }
 
-FVector SampleX(History::Track& track, uint32_t tick, float alpha, double x, double yaw = 0.0)
+static FVector SampleX(History::Track& track, uint32_t tick, float alpha, double x, double yaw = 0.0)
 {
     FVector location { x, 0, 0 };
     FRotator rotation { 0, yaw, 0 };
@@ -29,16 +27,14 @@ FVector SampleX(History::Track& track, uint32_t tick, float alpha, double x, dou
     return location;
 }
 
-History::Transform Bone(double x)
+static unreal::FTransform Bone(double x)
 {
-    History::Transform t {};
+    unreal::FTransform t {};
     t.Rotation[3] = 1.0;
     t.Translation[0] = x;
     t.Scale[0] = t.Scale[1] = t.Scale[2] = 1.0;
     return t;
 }
-
-} // namespace
 
 int main()
 {
@@ -65,24 +61,24 @@ int main()
     {
         History::Pose pose;
         int mesh = 0, otherMesh = 0, animation = 0;
-        History::Transform bones[2] = { Bone(0), Bone(100) };
+        unreal::FTransform bones[2] = { Bone(0), Bone(100) };
         Check(!History::UpdatePose(pose, bones, 2, &mesh, &animation, true, { 1, 0.5f }), "first pose is recorded, not blended");
         bones[0] = Bone(10);
         bones[1] = Bone(110);
         Check(History::UpdatePose(pose, bones, 2, &mesh, &animation, true, { 2, 0.5f }) && Near(bones[0].Translation[0], 5)
                   && Near(bones[1].Translation[0], 105),
               "next tick blends every bone");
-        History::Transform late[2] = { Bone(-50), Bone(-50) };
+        unreal::FTransform late[2] = { Bone(-50), Bone(-50) };
         Check(!History::UpdatePose(pose, late, 2, &mesh, &animation, true, { 1, 0.5f }) && Near(late[0].Translation[0], -50),
               "a late pose from an older tick is left alone");
-        History::Transform swapped[2] = { Bone(500), Bone(500) };
+        unreal::FTransform swapped[2] = { Bone(500), Bone(500) };
         Check(!History::UpdatePose(pose, swapped, 2, &otherMesh, &animation, true, { 3, 0.5f })
                   && Near(swapped[0].Translation[0], 500),
               "a new mesh restarts without blending");
-        History::Transform three[3] = { Bone(1), Bone(2), Bone(3) };
+        unreal::FTransform three[3] = { Bone(1), Bone(2), Bone(3) };
         Check(!History::UpdatePose(pose, three, 3, &otherMesh, &animation, true, { 4, 0.5f }),
               "a bone count change restarts without blending");
-        History::Transform stale[3] = { Bone(9), Bone(9), Bone(9) };
+        unreal::FTransform stale[3] = { Bone(9), Bone(9), Bone(9) };
         Check(!History::UpdatePose(pose, stale, 3, &otherMesh, &animation, false, { 5, 0.5f }) && pose.Tick == 4,
               "an unevaluated pose is not recorded as a new tick");
         Check(!History::UpdatePose(pose, stale, 3, &otherMesh, &animation, true, { 0, 0.5f }), "tick 0 never blends");

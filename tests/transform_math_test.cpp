@@ -1,16 +1,15 @@
-// Native test for the bone blend (TLerp, QuatInterp). Build: c++ -std=c++20 -Ioverlay/src tests/transform_math_test.cpp
+// Tests the native blends VLerp, RLerp and TLerp (game/UnrealMath.h).
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include "BusinessLayer/TransformMath.h"
-#include "DataAccess/UnrealMath.h"
+#include "game/UnrealMath.h"
 
-using namespace Tekken8Overlay::BusinessLayer::TransformMath;
+using namespace unreal;
 static int failures = 0;
 static void check(bool ok, const char* what) { std::printf("%s %s\n", ok ? "PASS" : "FAIL", what); failures += !ok; }
 static bool near(double a, double b, double eps = 1e-9) { return std::fabs(a - b) < eps; }
-static Transform make(double angleZ, double tx, double scale) {
-    Transform t {};
+static FTransform make(double angleZ, double tx, double scale) {
+    FTransform t {};
     t.Rotation[2] = std::sin(angleZ / 2); t.Rotation[3] = std::cos(angleZ / 2);
     t.Translation[0] = tx; t.Scale[0] = t.Scale[1] = t.Scale[2] = scale;
     return t;
@@ -18,7 +17,7 @@ static Transform make(double angleZ, double tx, double scale) {
 
 int main() {
     const double pi = 3.14159265358979323846;
-    Transform a = make(0, 0, 1), b = make(pi / 2, 10, 2), out;
+    FTransform a = make(0, 0, 1), b = make(pi / 2, 10, 2), out;
 
     TLerp(a, b, 0.0f, out);
     check(near(out.Translation[0], 0) && near(out.Rotation[3], 1), "alpha 0 returns A");
@@ -33,15 +32,14 @@ int main() {
     check(near(len, 1), "blended quaternion is normalised");
 
     // Same orientation encoded as -q must not spin through 180+ degrees.
-    Transform bNeg = b;
+    FTransform bNeg = b;
     for (double& c : bNeg.Rotation) c = -c;
     TLerp(a, bNeg, 0.5f, out);
     const double angleNeg = 2 * std::atan2(std::fabs(out.Rotation[2]), std::fabs(out.Rotation[3]));
     check(near(angleNeg, pi / 4, 1e-9), "q / -q double cover takes the short path");
 
-    // ---- native KismetMathLibrary VLerp / RLerp (DataAccess/UnrealMath.h) ----
-    using namespace T8SDK;
-    auto angleNear = [](double a, double b, double eps) { return std::fabs(UnrealMath::NormalizeAxis(a - b)) < eps; };
+    // ---- native KismetMathLibrary VLerp / RLerp (game/UnrealMath.h) ----
+    auto angleNear = [](double a, double b, double eps) { return std::fabs(Math::NormalizeAxis(a - b)) < eps; };
     auto rotNear = [&](const FRotator& a, const FRotator& b, double eps) {
         return angleNear(a.Pitch, b.Pitch, eps) && angleNear(a.Yaw, b.Yaw, eps) && angleNear(a.Roll, b.Roll, eps);
     };
@@ -54,7 +52,7 @@ int main() {
     double worstAsin = 0;
     for (int i = -1000; i <= 1000; ++i) {
         const double x = i / 1000.0;
-        worstAsin = std::max(worstAsin, std::fabs(UnrealMath::FastAsin(x) - std::asin(x)));
+        worstAsin = std::max(worstAsin, std::fabs(Math::FastAsin(x) - std::asin(x)));
     }
     check(worstAsin < 1e-4, "FastAsin within 1e-4 rad of asin on [-1, 1]");
 
@@ -63,7 +61,7 @@ int main() {
         for (double yaw : { -170.0, -90.0, 0.0, 33.0, 179.0 })
             for (double roll : { -120.0, 0.0, 15.0, 160.0 }) {
                 const FRotator r { pitch, yaw, roll };
-                roundTrip = roundTrip && rotNear(UnrealMath::ToRotator(UnrealMath::ToQuat(r)), r, 1e-3);
+                roundTrip = roundTrip && rotNear(Math::ToRotator(Math::ToQuat(r)), r, 1e-3);
             }
     check(roundTrip, "Rotator -> Quat -> Rotator round trip (non-singular, 1e-3 deg)");
 
@@ -76,8 +74,8 @@ int main() {
           "RLerp(shortest) 170 -> -170 goes through 180, not 0");
 
     // Midpoint must equal the slerp of the two orientations (compare as quaternions, up to sign).
-    const FQuat qa = UnrealMath::ToQuat(ra), qb = UnrealMath::ToQuat(rb);
-    const FQuat qs = UnrealMath::Slerp(qa, qb, 0.5), qm = UnrealMath::ToQuat(RLerp(ra, rb, 0.5f, true));
+    const FQuat qa = Math::ToQuat(ra), qb = Math::ToQuat(rb);
+    const FQuat qs = Math::Slerp(qa, qb, 0.5), qm = Math::ToQuat(RLerp(ra, rb, 0.5f, true));
     const double dot = std::fabs(qs.X * qm.X + qs.Y * qm.Y + qs.Z * qm.Z + qs.W * qm.W);
     check(near(dot, 1.0, 1e-6), "RLerp(shortest) midpoint equals FQuat::Slerp");
 

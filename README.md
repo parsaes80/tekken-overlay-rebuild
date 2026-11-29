@@ -29,10 +29,9 @@ and follow [Installing](#installing). There is no injector to run: the mod loads
 - **Compatibility:** it can't be installed next to another mod that also uses a `dwmapi.dll`, such as some UE4SS
   setups. A game update may need a new version of the mod.
 - **Antivirus:** the DLLs are unsigned and hook the game, so antivirus software may flag them.
-- **Files:** settings and `tekken-overlay.log` are kept in `TekkenOverlay/`. Creating an empty file named
+- **Files:** settings, the pattern cache and `tekken-overlay.log` are kept in `TekkenOverlay/`. Creating an empty file named
   `fps-diag` there adds frame-rate and CPU-cost diagnostics to the log every 5 seconds.
-- **Font:** the "Font Size" option uses Windows' Segoe UI, or `TekkenOverlay/assets/fonts/ui.ttf` if you add one
-  (see [`assets/README.md`](assets/README.md)).
+- **Font:** the "Font Size" option uses Windows' Segoe UI, or `TekkenOverlay/ui.ttf` if you add one.
 
 Tested on Windows and on Linux with Proton.
 
@@ -126,8 +125,7 @@ The result in `zig-out/bin/` is laid out the way it goes into the game (see [Ins
 zig-out/bin/
 ├── dwmapi.dll
 └── TekkenOverlay/
-    ├── Tekken8Overlay.dll
-    └── assets/                (the overlay saves its pattern cache here)
+    └── Tekken8Overlay.dll
 ```
 
 Optional:
@@ -163,8 +161,7 @@ The build stops with an error if a submodule is not at its pinned commit; run
 | path | contents |
 |---|---|
 | `proxy/` | `dwmapi.dll`: loads the overlay with the game and forwards calls to the system dwmapi |
-| `overlay/src/` | `Tekken8Overlay.dll`: startup, D3D12/ImGui hook (`DataAccess/`), the mods (`BusinessLayer/`), the UI (`View/`) |
-| `assets/` | files installed as `TekkenOverlay/assets/` |
+| `overlay/` | `Tekken8Overlay.dll`: the mods (`mods/`), game and Unreal access (`game/`), drawing (`render/`), the settings window (`menu/`), helpers (`core/`) |
 | `injector/` | the original's injector, rebuilt; unused unless built with `-Dinjector` |
 | `tests/` | unit tests, UI preview renderer, DLL loader for Wine |
 | `tools/` | signature checker, proxy generator, reverse-engineering helper scripts |

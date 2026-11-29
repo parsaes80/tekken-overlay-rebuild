@@ -10,11 +10,9 @@
 #include <random>
 #include <vector>
 
-#include "Common/FramePacer.h"
+#include "core/FramePacer.h"
 
-namespace {
-
-double Seconds()
+static double Seconds()
 {
     static const double frequency = [] {
         LARGE_INTEGER f;
@@ -26,7 +24,7 @@ double Seconds()
     return static_cast<double>(c.QuadPart) / frequency;
 }
 
-void Work(double seconds)
+static void Work(double seconds)
 {
     const double end = Seconds() + seconds;
     while (Seconds() < end)
@@ -37,7 +35,7 @@ struct Stats {
     double mean, deviation, onePercentHigh, max;
 };
 
-Stats Measure(const std::vector<double>& presents)
+static Stats Measure(const std::vector<double>& presents)
 {
     std::vector<double> ms;
     for (size_t i = 1; i < presents.size(); ++i)
@@ -53,7 +51,7 @@ Stats Measure(const std::vector<double>& presents)
 }
 
 template <typename Limit>
-Stats Run(Limit limit)
+static Stats Run(Limit limit)
 {
     std::mt19937 random(42);
     std::uniform_real_distribution<double> work(0.5e-3, 4.0e-3);
@@ -67,19 +65,17 @@ Stats Run(Limit limit)
     return Measure(presents);
 }
 
-void Print(const char* name, const Stats& s)
+static void Print(const char* name, const Stats& s)
 {
     std::printf("%-26s avg %.3f ms (%.1f fps), stddev %.3f ms, 1%% high %.3f ms, max %.3f ms\n", name, s.mean,
                 1000.0 / s.mean, s.deviation, s.onePercentHigh, s.max);
 }
 
-} // namespace
-
 int main()
 {
     constexpr double Fps = 144.0, Interval = 1000.0 / Fps;
 
-    TekkenOverlayCommon::FramePacer pacer;
+    overlay::FramePacer pacer;
     pacer.SetTargetFps(Fps);
     const Stats precise = Run([&] { pacer.Wait(); });
 
