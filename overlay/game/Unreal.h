@@ -22,6 +22,7 @@ constexpr uintptr_t OuterPrivate = 0x20;
 // UStruct / UField / UFunction / UClass
 constexpr uintptr_t SuperStruct = 0x40;
 constexpr uintptr_t Children = 0x48;
+constexpr uintptr_t ChildProperties = 0x50;
 constexpr uintptr_t PropertiesSize = 0x58; // UStruct: instance size of the class (int32)
 constexpr uintptr_t FieldNext = 0x28;
 constexpr uintptr_t FunctionFlags = 0xB0;
@@ -94,11 +95,25 @@ UClass* FindClass(const std::string& name, bool warnIfMissing = true); // cached
 // Direct GObjects access: slot count and the object in a slot (null if empty or out of range).
 uint32_t ObjectCount();
 UObject* ObjectAt(uint32_t index);
+bool IsAlive(const UObject* object, uint32_t index); // the GObjects slot still holds it
+bool IsTemplateOrDying(const UObject* object);
 UObject* GetDefaultObject(const UClass* cls);
 std::vector<UObject*> GetAllObjectsOfClass(const UClass* cls, bool skipDefaultObjects = true);
 std::vector<UObject*> ObjectsOf(const char* className);
 void ForEachObject(const std::function<bool(UObject*)>& visitor);
 UFunction* FindFunction(const UClass* cls, const std::string& functionName); // walks SuperStruct
+
+// The properties of a class and its parents up to (not including) `end`, read from the engine's reflection data.
+// Empty if this engine version's layout isn't recognised.
+struct PropertyInfo {
+    std::string Name;
+    std::string Type; // "ArrayProperty", "ObjectProperty", ...
+    int Offset = 0;
+    int ElementSize = 0;
+    std::string InnerType; // arrays
+    int InnerSize = 0;
+};
+std::vector<PropertyInfo> PropertiesOf(const UClass* cls, const UClass* end);
 
 // UObject::ProcessEvent with FUNC_Native temporarily set, exactly like the original.
 void ProcessEvent(UObject* object, UFunction* function, void* params);
@@ -124,7 +139,11 @@ void ExecuteConsoleCommand(const std::wstring& command);
 int GetConsoleInt(const std::wstring& variable);
 UObject* SpawnObject(UClass* cls, UObject* outer);
 void SetVisibility(UObject* sceneComponent, bool visible, bool propagate);
-void SetHiddenInGame(UObject* sceneComponent, bool hidden, bool propagate);
+bool IsVisible(UObject* sceneComponent);
+FLinearColor GetLightColor(UObject* lightComponent);
+void SetLightColor(UObject* lightComponent, const FLinearColor& color);
+void SetLightingChannels(UObject* lightComponent, uint8_t channels); // bits 0..2
+void SetAffectTranslucentLighting(UObject* lightComponent, bool affect);
 
 // UMG (used by "Hide All HUD Elements"; not in the original overlay). Game thread only.
 enum class ESlateVisibility : uint8_t { Visible, Collapsed, Hidden, HitTestInvisible, SelfHitTestInvisible };
@@ -134,6 +153,7 @@ void SetWidgetRenderOpacity(UObject* widget, float opacity);
 bool IsAnyWidgetAnimationPlaying(UObject* userWidget);
 void DestroyActor(UObject* actor);
 int GetNumMaterials(UObject* primitiveComponent);
+UObject* GetMaterial(UObject* primitiveComponent, int index);
 void SetMaterial(UObject* primitiveComponent, int index, UObject* material);
 void SetConstraintAspectRatio(UObject* cameraComponent, bool constrain);
 void SuspendClothingSimulation(UObject* skeletalMeshComponent);

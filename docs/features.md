@@ -369,6 +369,25 @@ The ASCII strings `"r.ReflectionMethod 0/1"` and `"r.DynamicGlobalIlluminationMe
 DebugModule::EnableLumenCheckboxChecked (`FUN_1800162e0`), not to DisplaySettings.
 
 ---------------------------------------------------------------------------------------------------
+### Rebuild notes for sections 3, 7 and 8 (2026-11-28, checked against the installed game)
+- Reflection data in the game's exe confirms `FMinimalViewInfo` (FOV +0x30, AspectRatio +0x48, constrain +0x4C),
+  `PostProcessVolume::bEnabled` (+0x9CC), both override bits and `bDisableClothSimulation` (+0xAAA). All 79 packed show
+  flags match `ShowFlagNames`.
+- `PolarisEffectManager` is not a base class: the Common, Character, Stage, Item and Interaction effect managers all derive
+  from `Actor` directly, so the original's Disable Effects destroys only one of six.
+- The projection function limits FOV to `max(FOV, 0.001)` with no upper limit.
+- The view uniform code reads `polaris.light.CharacterMain{R,G,B}` and `CharacterEnv{R,G,B}`. The game sets them per
+  stage (0.9 1.0 0.8 seen), so the mod leaves them alone.
+- `BP_CharacterLightController_C` as logged in the game: `LightChannelsDummy_1` +0x2A0, `SpotLight_Front` +0x2A8,
+  `SpotLight_BackLeft` +0x2B0, `SpotLight_BackRight` +0x2B8, `LightColor` +0x350, `LightColorCurrent` +0x360. The original's
+  +0x2A0/+0x2A8/+0x2B0 and +0x358 are therefore 8 bytes off: one light is missed and the color is never written.
+- `MainLightDirectionSceneComponent` (+0x3F0) points at the stage's main light, so only lights owned by the controller count.
+- The character spotlights are on lighting channel 1 only (inactive controllers: none). Every lit stage material found
+  that they still reach is translucent water (blend mode 2, volume translucency lighting), which ignores channels. So the
+  mod hides these lights by taking them off all channels, and "Disable Water Lighting" (rebuild-only) clears `bAffectTranslucentLighting`. A custom color
+  also colors the water: one light has one color, and the mod adds no lights.
+- The aspect ratio only has an effect on a constrained camera (or with Preserve Y FOV), so the mod sets the constrain bit.
+
 ## 8. PerformanceStages (+ PerformanceStagesGateway) **[C]**
 Settings `TekkenOverlayCommon::BusinessLayer::PerformanceStages` (all six default false).
 UI header "Performance Tweaks". The UI shows only three of the six options: Simplified Stages, Replace All

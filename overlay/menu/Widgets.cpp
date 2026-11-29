@@ -29,6 +29,7 @@ void HelpMarker(const char* text)
 
 void BeginGroupPanel(const char* name, const char* tooltip, const ImVec2& size)
 {
+    ImGui::PushID(name); // panels share labels such as "Enabled"
     ImGui::BeginGroup();
     const ImVec2 itemSpacing = ImGui::GetStyle().ItemSpacing;
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
@@ -124,6 +125,7 @@ void EndGroupPanel()
 
     ImGui::Dummy(ImVec2(0.0f, 0.0f));
     ImGui::EndGroup();
+    ImGui::PopID();
 }
 
 DisabledScope::DisabledScope(bool disabled) : m_disabled(disabled)

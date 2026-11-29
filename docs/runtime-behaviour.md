@@ -186,7 +186,8 @@ The rebuild instead:
 - **Restarts instead of blending** when a fighter or the camera moves over 2 m or turns over 45° in one tick
   (round resets, camera cuts), on sweep or `ResetPhysics` moves, on non-finite values, and when a skeleton's
   mesh, animation instance or bone count changes. A pose whose evaluation spanned a step is not used.
-- **Caps the first frame of a new world at one step**, so loading time can't run a burst of catch-up steps.
+- **Runs at most 4 steps per frame** (one on the first frame of a new world); time beyond that is dropped. Capping only
+  the new world was not enough: fps-diag logs still showed about 200 extra steps in the seconds before a fight start.
   The tick counter also skips ahead, restarting every history.
 
 `tests/interpolation_test.cpp` covers these rules. The ideas follow the open-source Tekken8FpsUnlocker

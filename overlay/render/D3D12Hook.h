@@ -27,6 +27,8 @@ public:
     Signal<> BeforePresent; // after Render, immediately before the game's Present (frame limiter)
     Signal<> Uninitialized; // render thread, right before resources are released
 
+    void WaitForGpu(); // everything drawn so far, up to 1 s
+
     // Records the ImGui draw data into the current back buffer and submits it.
     void SubmitImGuiDrawData();
 

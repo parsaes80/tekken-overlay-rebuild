@@ -106,8 +106,8 @@ int main(int argc, char** argv)
     auto display = std::make_shared<GraphicsSettings>(engine, tekken, *fsr4);
     auto fps = std::make_shared<FpsUnlocker>(tekken, nullptr);
     auto font = std::make_shared<MenuFont>();
-    auto perf = std::make_shared<PerformanceTweaks>(engine, tekken, nullptr);
     auto flags = std::make_shared<ShowFlags>(engine, nullptr, 0, 0);
+    auto perf = std::make_shared<PerformanceTweaks>(engine, tekken, *flags, nullptr);
     auto fov = std::make_shared<FovChanger>(engine, nullptr);
     auto lag = std::make_shared<NetworkLag>(nullptr);
     auto console = std::make_shared<Console>(engine);

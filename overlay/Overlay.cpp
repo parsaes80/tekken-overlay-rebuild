@@ -60,6 +60,8 @@ Overlay::Overlay(HMODULE module)
                                             reinterpret_cast<void*>(m_addresses.FightStart.Value),
                                             reinterpret_cast<void*>(m_addresses.Players.Value));
 
+    m_gameplay->Frame.Connect([this](double) { m_gameThread->RunTasksIfPaused(); });
+
     m_fsrUpscaler = std::make_shared<FsrUpscaler>(); // before the game creates its FSR 2 contexts
 
     Diagnostics::LogHookBytes("Tekken8Tick (hooked)", reinterpret_cast<void*>(m_addresses.TekkenTick.Value));
@@ -125,12 +127,12 @@ void Overlay::CreateMods()
     auto fsr4 = std::make_shared<Fsr4>(*m_gameThread, *m_gameplay, m_fsrUpscaler);
     auto graphics = std::make_shared<GraphicsSettings>(*m_gameThread, *m_gameplay, *fsr4);
     auto fps = std::make_shared<FpsUnlocker>(*m_gameplay, reinterpret_cast<float**>(m_addresses.FPSVariable.Value));
-    auto performance = std::make_shared<PerformanceTweaks>(*m_gameThread, *m_gameplay,
-                                                           reinterpret_cast<void*>(m_addresses.StaticLoadObject.Value));
     auto flags = std::make_shared<ShowFlags>(
         *m_gameThread, reinterpret_cast<void*>(m_addresses.ApplyViewMode.Value),
         m_addresses.ViewModeIndexOffset.Resolved ? m_addresses.ViewModeIndexOffset.Value : 0,
         m_addresses.EngineShowFlagsOffset.Resolved ? m_addresses.EngineShowFlagsOffset.Value : 0);
+    auto performance = std::make_shared<PerformanceTweaks>(*m_gameThread, *m_gameplay, *flags,
+                                                           reinterpret_cast<void*>(m_addresses.StaticLoadObject.Value));
     auto fov = std::make_shared<FovChanger>(*m_gameThread,
                                             reinterpret_cast<void*>(m_addresses.CalculateProjectionMatrixGivenView.Value));
     auto networkLag = std::make_shared<NetworkLag>(reinterpret_cast<void*>(m_addresses.InputLagGetter.Value));
@@ -208,7 +210,10 @@ void Overlay::RenderFrame()
 {
     if (!m_imguiReady || !m_menu)
         return;
-    m_menuFont->ApplyPendingChange();
+    if (m_menuFont->IsChangePending()) {
+        m_d3d12->WaitForGpu(); // frames in flight use the old font texture
+        m_menuFont->ApplyPendingChange();
+    }
     // With the menu closed ImGui must not answer WM_SETCURSOR, or it fights the game's hidden cursor.
     ImGuiIO& io = ImGui::GetIO();
     if (m_menu->IsVisible())

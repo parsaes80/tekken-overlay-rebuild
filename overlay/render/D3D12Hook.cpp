@@ -242,17 +242,22 @@ void D3D12Hook::CreateRenderTargets()
     }
 }
 
+void D3D12Hook::WaitForGpu()
+{
+    if (!m_queue || !m_fence)
+        return;
+    m_queue->Signal(m_fence, ++m_fenceValue);
+    if (m_fence->GetCompletedValue() < m_fenceValue) {
+        HANDLE event = CreateEventA(nullptr, FALSE, FALSE, nullptr);
+        m_fence->SetEventOnCompletion(m_fenceValue, event);
+        WaitForSingleObject(event, 1000);
+        CloseHandle(event);
+    }
+}
+
 void D3D12Hook::ReleaseRenderTargets()
 {
-    if (m_queue && m_fence) { // make sure the GPU is done with the back buffers
-        m_queue->Signal(m_fence, ++m_fenceValue);
-        if (m_fence->GetCompletedValue() < m_fenceValue) {
-            HANDLE event = CreateEventA(nullptr, FALSE, FALSE, nullptr);
-            m_fence->SetEventOnCompletion(m_fenceValue, event);
-            WaitForSingleObject(event, 1000);
-            CloseHandle(event);
-        }
-    }
+    WaitForGpu(); // it may still use the back buffers
     for (FrameContext& frame : m_frames)
         SafeRelease(frame.BackBuffer);
 }

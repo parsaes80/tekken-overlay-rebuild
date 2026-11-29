@@ -162,7 +162,17 @@ The build stops with an error if a submodule is not at its pinned commit; run
   - Bones are blended with native math instead of a `ProcessEvent` call per bone, which is not safe on Unreal's
     animation worker threads.
   - D3D12: one command allocator per back buffer with a fence; only a DIRECT command queue is captured.
-  - Only the engine show flags you change are saved and applied.
+  - Only the engine show flags you change are saved and applied, and "Restore To Defaults" restores the game's own
+    values.
+  - Default materials, Disable Effects and the light options apply as soon as they are ticked during a fight, stay
+    applied, and can be undone. The original applies them once, at fight start.
+  - Disable Effects hides particles instead of destroying the game's `PolarisEffectManager`.
+  - "Disable Water Lighting" keeps the character lights off water.
+  - Character lights are found by name: in the current game the original's fixed offsets miss one light and the color.
+  - FOV is applied when you press Enter, is limited to 5-150, and only changes the projection.
+  - The menu font falls back to Tahoma, Arial or ImGui's own font where Segoe UI is missing (Proton).
+- **Removed from the menu:** Credits OLED Fix (the credits aren't drawn). Disable Baked-in Lighting is greyed out; it has
+  no effect in the original either.
 - **Not reconstructed:** "Simplified Stages" (its per-stage geometry tables were not recovered, so the option
   is disabled), the donation reminder pop-up, and the Tekken 7 DLL.
 - **Different toolchain:** the original was built with MSVC; this rebuild uses clang, libc++ and mingw-w64, so

@@ -19,7 +19,7 @@ namespace overlay {
 void MenuFont::Load(const YAML::Node& section)
 {
     m_enabled = Get(section, "Enabled", false);
-    m_fontSize = m_fontSizeInput = Get(section, "FontSize", 20);
+    m_fontSize = m_fontSizeInput = std::clamp(Get(section, "FontSize", 20), 8, 72);
     m_pending = true;
 }
 
@@ -41,46 +41,41 @@ void MenuFont::DrawSettings()
     ImGui::InputInt("##DefaultFontSizeInputInt", &m_fontSizeInput, 1, 100);
     ImGui::PopItemWidth();
     ImGui::SameLine();
-    ImGui::PushID(this);
     if (ImGui::Button("Apply")) {
         m_fontSize = std::clamp(m_fontSizeInput, 8, 72);
         m_fontSizeInput = m_fontSize;
         m_pending = true;
     }
-    ImGui::PopID();
 }
 
-bool MenuFont::ApplyPendingChange()
+void MenuFont::ApplyPendingChange()
 {
-    if (!m_pending)
-        return false;
     m_pending = false;
-
     ImGuiIO& io = ImGui::GetIO();
+    io.Fonts->Clear();
     io.FontDefault = nullptr;
     if (m_enabled) {
-        // ui.ttf next to the DLL if supplied, else Windows' Segoe UI, else ImGui's default.
+        // Proton has no Segoe UI.
         char windows[MAX_PATH] = {};
         GetWindowsDirectoryA(windows, MAX_PATH);
-        const std::string candidates[] = {
-            Paths::Narrow(Paths::Font()),
-            std::string(windows) + "\\Fonts\\segoeui.ttf",
-        };
-        for (const std::string& path : candidates) {
+        const std::string fonts = std::string(windows) + "\\Fonts\\";
+        for (const std::string& path : { Paths::Narrow(Paths::Font()), fonts + "segoeui.ttf", fonts + "tahoma.ttf", fonts + "arial.ttf" }) {
             std::error_code error;
             if (!std::filesystem::exists(path, error))
                 continue;
-            if (ImFont* font = io.Fonts->AddFontFromFileTTF(path.c_str(), static_cast<float>(m_fontSize))) {
-                io.FontDefault = font;
+            if (io.Fonts->AddFontFromFileTTF(path.c_str(), static_cast<float>(m_fontSize))) {
+                LOG_F(INFO, "Menu font: %s at %d px", path.c_str(), m_fontSize);
                 break;
             }
         }
-        if (!io.FontDefault)
-            LOG_F(WARNING, "No UI font found (ui.ttf or Segoe UI); keeping ImGui's default font");
+    }
+    if (io.Fonts->Fonts.empty()) {
+        ImFontConfig config;
+        config.SizePixels = m_enabled ? static_cast<float>(m_fontSize) : 13.0f;
+        io.Fonts->AddFontDefault(&config);
     }
     io.Fonts->Build();
     ImGui_ImplDX12_InvalidateDeviceObjects(); // font texture is recreated on the next NewFrame
-    return true;
 }
 
 } // namespace overlay

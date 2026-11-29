@@ -1,5 +1,5 @@
 #pragma once
-// The menu's font: ui.ttf next to the DLL if present, else Segoe UI.
+// The menu's font: ui.ttf next to the DLL if present, else a Windows font, else ImGui's own at that size.
 
 #include "mods/Mod.h"
 
@@ -12,8 +12,8 @@ public:
     void Save(YAML::Node section) const override;
     void DrawSettings() override;
 
-    // Render thread, before NewFrame. Returns true if the font atlas was rebuilt.
-    bool ApplyPendingChange();
+    bool IsChangePending() const { return m_pending; }
+    void ApplyPendingChange(); // render thread, before NewFrame, with the GPU idle
 
 private:
     bool m_enabled = false;

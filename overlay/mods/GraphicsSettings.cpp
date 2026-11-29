@@ -20,8 +20,6 @@ using unreal::ObjectsOf;
 constexpr uintptr_t PostProcessVolumeEnabled = 0x9CC;   // bit 0 (bEnabled)
 constexpr uintptr_t PPVOverrideReflectionMethod = 0x2F9; // bit 0x04
 constexpr uintptr_t PPVOverrideGIMethod = 0x2FD;         // bit 0x10
-constexpr uintptr_t CharacterLightComponents[] = { 0x2A0, 0x2A8, 0x2B0 };
-constexpr uintptr_t CharacterLightColors = 0x358; // TArray<FLinearColor>
 
 // Options and descriptions from DisplaySettingsView's constructor (0x180069d80).
 std::vector<DropDownMenu::Option> QualityOptions()
@@ -75,7 +73,7 @@ GraphicsSettings::GraphicsSettings(GameThread& gameThread, Gameplay& gameplay, F
       m_giMethodMenu("##GlobalIlluminationMethod", GlobalIlluminationOptions(), 2, DropDownWidth),
       m_reflectionMethodMenu("##ReflectionMethod", ReflectionOptions(), 2, DropDownWidth),
       m_aaMethodMenu("##AntiAliasingMethod", AntiAliasingOptions(), GameDefaultAA, DropDownWidth), m_gameThread(gameThread),
-      m_fsr4(fsr4), m_hudHider(gameplay)
+      m_fsr4(fsr4), m_lights(gameplay), m_hudHider(gameplay)
 {
     // Most of these reset when a map loads, so everything is re-applied at fight start.
     gameplay.FightStart.Connect([this] { ApplyAll(); });
@@ -97,10 +95,12 @@ void GraphicsSettings::Load(const YAML::Node& section)
     m_disableUpscaling = Get(section, "ShouldDisableUpscaling", false);
     m_disableCharacterLights = Get(section, "ShouldDisableCharacterLights", false);
     m_applyCustomCharacterLightingColor = Get(section, "ShouldApplyCustomCharacterLightingColor", false);
+    m_disableWaterLighting = Get(section, "ShouldDisableWaterLighting", false); // not in the original's settings
     m_disableOtherLights = Get(section, "ShouldDisableOtherLights", false);
     m_oledFix = Get(section, "OLEDFix", true);
     m_hideHud = Get(section, "ShouldDisableHUD", false); // not in the original's settings
     m_hudHider.SetHidden(m_hideHud);
+    ApplyLights();
     m_consoleConfigInput = m_consoleConfig;
     m_giQualityMenu.SetSelected(m_globalIlluminationQuality);
     m_reflectionQualityMenu.SetSelected(m_reflectionQuality);
@@ -127,6 +127,7 @@ void GraphicsSettings::Save(YAML::Node section) const
     section["ShouldDisableUpscaling"] = m_disableUpscaling;
     section["ShouldDisableCharacterLights"] = m_disableCharacterLights;
     section["ShouldApplyCustomCharacterLightingColor"] = m_applyCustomCharacterLightingColor;
+    section["ShouldDisableWaterLighting"] = m_disableWaterLighting;
     section["ShouldDisableOtherLights"] = m_disableOtherLights;
     section["OLEDFix"] = m_oledFix;
     section["ShouldDisableHUD"] = m_hideHud;
@@ -163,11 +164,6 @@ void GraphicsSettings::ApplyAll()
 
     m_gameThread.ExecuteConsoleCommand(m_disableUpscaling ? L"r.Upscale.Quality =0" : L"r.Upscale.Quality =1");
     SetPostProcessingVolumesEnabled(!m_disablePostProcessingVolumes);
-    SetCharacterLightsHidden(m_disableCharacterLights);
-    if (m_applyCustomCharacterLightingColor)
-        ApplyCharacterLightColor();
-    if (m_disableOtherLights)
-        SetOtherLightsVisible(false);
     ApplyConsoleConfig();
 }
 
@@ -194,63 +190,17 @@ void GraphicsSettings::SetPostProcessingVolumesEnabled(bool enabled)
     });
 }
 
-void GraphicsSettings::SetCharacterLightsHidden(bool hidden)
+void GraphicsSettings::ApplyLights()
 {
-    m_gameThread.Run([hidden] {
-        int controllers = 0, lights = 0;
-        for (void* controller : ObjectsOf("BP_CharacterLightController_C")) {
-            ++controllers;
-            for (uintptr_t offset : CharacterLightComponents)
-                if (void* light = Field<void*>(controller, offset)) {
-                    unreal::SetHiddenInGame(light, hidden, true);
-                    ++lights;
-                }
-        }
-        LOG_F(INFO, "Character lights %s: %d controllers, %d lights", hidden ? "hidden" : "shown", controllers, lights);
-    });
-}
-
-void GraphicsSettings::ApplyCharacterLightColor()
-{
-    m_gameThread.Run([color = m_lightColor] {
-        for (void* controller : ObjectsOf("BP_CharacterLightController_C")) {
-            auto& colors = Field<unreal::TArray<unreal::FLinearColor>>(controller, CharacterLightColors);
-            if (colors.Data && IsReadable(colors.Data, colors.Num * sizeof(unreal::FLinearColor)))
-                std::fill(colors.Data, colors.Data + colors.Num, color);
-        }
-    });
-}
-
-// lambda_9 / lambda_10: every LightComponent except the character-controller lights.
-void GraphicsSettings::SetOtherLightsVisible(bool visible)
-{
-    m_gameThread.Run([this, visible] {
-        if (visible) {
-            for (void* light : m_hiddenLights)
-                unreal::SetVisibility(light, true, false);
-            m_hiddenLights.clear();
-            return;
-        }
-        std::vector<void*> characterLights;
-        for (void* controller : ObjectsOf("BP_CharacterLightController_C"))
-            for (uintptr_t offset : CharacterLightComponents)
-                characterLights.push_back(Field<void*>(controller, offset));
-        for (void* light : ObjectsOf("LightComponent")) {
-            if (std::find(characterLights.begin(), characterLights.end(), light) != characterLights.end())
-                continue;
-            unreal::SetVisibility(light, false, false);
-            m_hiddenLights.push_back(light);
-        }
-    });
+    m_lights.SetCharacterHidden(m_disableCharacterLights);
+    m_lights.SetWaterOff(m_disableWaterLighting);
+    m_lights.SetOthersHidden(m_disableOtherLights);
+    m_lights.SetCharacterColor(m_applyCustomCharacterLightingColor, m_lightColor);
 }
 
 // 0x18006c8f0
 void GraphicsSettings::DrawSettings()
 {
-    ImGui::Checkbox("Credits OLED Fix", &m_oledFix);
-    HelpMarker("Starts to shift credits colors, so that credits don't get burned in on plasma, OLED and other types "
-               "of displays where it's a problem.");
-
     ImGui::Text("Global Illumination Quality");
     if (m_giQualityMenu.Draw()) {
         m_globalIlluminationQuality = m_giQualityMenu.Selected();
@@ -299,31 +249,39 @@ void GraphicsSettings::DrawSettings()
         m_gameThread.ExecuteConsoleCommand(m_disableUpscaling ? L"r.Upscale.Quality =0" : L"r.Upscale.Quality =1");
     HelpMarker("Disables upscaling to the set resolution and allows images to be rendered in a lower than the set "
                "resolution.");
-    ImGui::Checkbox("Disable Baked-in Lighting", &m_disableBakedInLighting);
-    HelpMarker("Disables baked-in light maps. Supposed to be used when Lumen is enabled. Gets activated when new map "
-               "is loaded.");
+    {
+        DisabledScope neverWorked(true); // the original stores the choice and nothing reads it
+        ImGui::Checkbox("Disable Baked-in Lighting", &m_disableBakedInLighting);
+    }
+    HelpMarker("Disables baked-in light maps. Not available: it has no effect in the original overlay either.");
     if (ImGui::Checkbox("Disable Character Lights", &m_disableCharacterLights))
-        SetCharacterLightsHidden(m_disableCharacterLights);
-    HelpMarker("Disables lights that only affect characters.");
+        ApplyLights();
+    HelpMarker("Disables lights that only affect characters. Applies during fights.");
+    if (ImGui::Checkbox("Disable Water Lighting", &m_disableWaterLighting))
+        ApplyLights();
+    HelpMarker("Keeps the character lights off water and other see-through surfaces, including see-through parts of "
+               "fighters. Applies during fights.");
     if (ImGui::Checkbox("Disable Other Lights", &m_disableOtherLights))
-        SetOtherLightsVisible(!m_disableOtherLights);
-    HelpMarker("Disables all other lights(doesn't disable character lights).");
+        ApplyLights();
+    HelpMarker("Disables all other lights(doesn't disable character lights). Applies during fights.");
     if (ImGui::Checkbox("Hide All HUD Elements", &m_hideHud))
         m_hudHider.SetHidden(m_hideHud);
     HelpMarker("Hides the game's HUD: health bars, timer, round counter, names, gauges, ROUND/FIGHT/KO banners, "
                "button prompts, and practice and replay overlays, during fights (from a second after a fight "
                "starts). Menus and loading screens are left alone.");
-    if (ImGui::Checkbox("Custom Character Lighting Color", &m_applyCustomCharacterLightingColor)
-        && m_applyCustomCharacterLightingColor)
-        ApplyCharacterLightColor();
-    HelpMarker("Choose the color for lighting that only affects characters");
+    if (ImGui::Checkbox("Custom Character Lighting Color", &m_applyCustomCharacterLightingColor))
+        ApplyLights();
+    HelpMarker("Choose the color for lighting that only affects characters. Water takes it too, unless Disable Water "
+               "Lighting is on. Applies during fights.");
 
     {
         DisabledScope disabled(!m_applyCustomCharacterLightingColor);
         ImGui::Text("Character Lighting Color:");
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 16.0f);
-        if (ImGui::ColorEdit4("##CharacterLightingColor", &m_lightColor.R, 0) && m_applyCustomCharacterLightingColor)
-            ApplyCharacterLightColor();
+        if (ImGui::ColorEdit4("##CharacterLightingColor", &m_lightColor.R, 0))
+            ApplyLights();
+        if (m_applyCustomCharacterLightingColor && m_disableCharacterLights)
+            ImGui::TextWrapped("Disable Character Lights is on, so those lights can't show the color.");
     }
 }
 

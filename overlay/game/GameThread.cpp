@@ -1,5 +1,7 @@
 #include "game/GameThread.h"
 
+#include <windows.h>
+
 #include "core/Hook.h"
 #include "core/Log.h"
 #include "game/Unreal.h"
@@ -13,12 +15,20 @@ GameThread::GameThread(void* gameModeTick)
     m_hook = std::make_shared<GameModeTickHook>(
         gameModeTick, [this](GameModeTickHook::Function original, void* gameMode, float deltaSeconds) {
             original(gameMode, deltaSeconds);
+            m_lastTick = GetTickCount64();
             RunQueuedTasks();
             PostTick.Emit();
         });
 }
 
 GameThread::~GameThread() = default;
+
+void GameThread::RunTasksIfPaused()
+{
+    constexpr uint64_t PausedAfterMs = 250;
+    if (const uint64_t last = m_lastTick; last && GetTickCount64() - last > PausedAfterMs)
+        RunQueuedTasks();
+}
 
 void GameThread::Run(std::function<void()> task)
 {

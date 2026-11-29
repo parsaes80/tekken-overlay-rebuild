@@ -18,11 +18,10 @@ Gameplay::Gameplay(void* tekkenTick, void* fightStart, void* playersBase) : m_pl
     // 0x1800700d0
     m_tickHook = std::make_shared<TekkenTickHook>(tekkenTick, [this](TekkenTickHook::Function original, double dt) {
         Diagnostics::Fps().TekkenTicks++;
-        dt = std::clamp(dt, 0.0, 10.0) * m_speed;
+        dt = std::clamp(dt, 0.0, MaxStepsPerFrame * GameplayStepSeconds) * m_speed; // time beyond that is dropped
         if (const void* world = unreal::GetWorld(); world != m_world) {
-            // New scene: loading time must not become a burst of catch-up steps, and histories restart.
             m_world = world;
-            m_tick += 2;
+            m_tick += 2; // new scene: interpolation histories restart
             dt = std::min(dt, GameplayStepSeconds);
         }
         m_accumulator += dt;

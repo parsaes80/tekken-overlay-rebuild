@@ -11,6 +11,8 @@ namespace overlay {
 
 class Gameplay {
 public:
+    // A loading hitch must not run hundreds of steps at once (the original catches up on up to 10 s).
+    static constexpr int MaxStepsPerFrame = 4;
     static constexpr double GameplayStepSeconds = static_cast<double>(1.0f / 60.0f); // 0x1801208f0
 
     // Player 1 is *(*playersBase + 0x30), player 2 *(*playersBase + 0x38).

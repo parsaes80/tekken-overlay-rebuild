@@ -2,6 +2,7 @@
 
 #include <map>
 #include <mutex>
+#include <string_view>
 
 #include "core/Log.h"
 #include "core/Memory.h"
@@ -54,9 +55,9 @@ void ForEachObject(const std::function<bool(UObject*)>& visitor)
 }
 
 // A pre-sized buffer keeps FName::AppendString from using the engine allocator.
-std::string GetName(const UObject* object)
+static std::string NameToString(const void* name)
 {
-    if (!object || !Globals().AppendString)
+    if (!name || !Globals().AppendString)
         return {};
     wchar_t buffer[1024];
     FString out;
@@ -64,8 +65,7 @@ std::string GetName(const UObject* object)
     out.Num = 0;
     out.Max = 1024;
     using AppendStringFn = void (*)(const void* name, FString& out);
-    reinterpret_cast<AppendStringFn>(Globals().AppendString)(
-        reinterpret_cast<const uint8_t*>(object) + NamePrivate, out);
+    reinterpret_cast<AppendStringFn>(Globals().AppendString)(name, out);
     if (out.Data != buffer) // engine had to grow it; don't free engine memory
         return {};
     std::string result;
@@ -74,6 +74,99 @@ std::string GetName(const UObject* object)
     // FUN_1800062c0 returns the part after the last '/'.
     if (size_t slash = result.rfind('/'); slash != std::string::npos)
         result.erase(0, slash + 1);
+    return result;
+}
+
+std::string GetName(const UObject* object)
+{
+    return object ? NameToString(reinterpret_cast<const uint8_t*>(object) + NamePrivate) : std::string();
+}
+
+bool IsAlive(const UObject* object, uint32_t index)
+{
+    return object && ObjectAt(index) == object;
+}
+
+bool IsTemplateOrDying(const UObject* object)
+{
+    // Default object, archetype, BeginDestroyed, FinishDestroyed, pending kill, garbage.
+    return Field<uint32_t>(object, ObjectFlags) & 0x60018030;
+}
+
+// FField / FProperty member offsets; they moved in UE 5.3.
+struct PropertyLayout {
+    uintptr_t Next, Name, ElementSize, Offset, Inner[2];
+};
+constexpr PropertyLayout PropertyLayouts[] = {
+    { 0x20, 0x28, 0x3C, 0x4C, { 0x78, 0x80 } },
+    { 0x18, 0x20, 0x34, 0x44, { 0x70, 0x78 } },
+};
+constexpr uintptr_t FieldClassPrivate = 0x08; // FField::ClassPrivate; FFieldClass starts with its FName
+constexpr size_t FieldReadSize = 0x88;
+
+static std::string PropertyType(const void* property)
+{
+    const void* type = IsReadable(property, FieldReadSize) ? Field<void*>(property, FieldClassPrivate) : nullptr;
+    return IsReadable(type, 8) ? NameToString(type) : std::string();
+}
+
+static bool IsPropertyType(const std::string& type)
+{
+    constexpr std::string_view suffix = "Property";
+    return type.size() > suffix.size() && type.compare(type.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+static std::vector<PropertyInfo> ReadProperties(const UClass* cls, const PropertyLayout& layout)
+{
+    constexpr int MaxProperties = 2048;
+    std::vector<PropertyInfo> result;
+    const int size = Field<int32_t>(cls, PropertiesSize);
+    const void* property = Field<void*>(cls, ChildProperties);
+    for (int n = 0; property && n < MaxProperties; ++n, property = Field<void*>(property, layout.Next)) {
+        PropertyInfo info;
+        info.Type = PropertyType(property);
+        if (!IsPropertyType(info.Type))
+            return {};
+        info.Name = NameToString(reinterpret_cast<const uint8_t*>(property) + layout.Name);
+        info.Offset = Field<int32_t>(property, layout.Offset);
+        info.ElementSize = Field<int32_t>(property, layout.ElementSize);
+        if (info.Name.empty() || info.Offset < 0 || info.Offset >= size || info.ElementSize <= 0)
+            return {};
+        if (info.Type == "ArrayProperty")
+            for (uintptr_t at : layout.Inner) {
+                const void* inner = Field<void*>(property, at);
+                if (std::string type = PropertyType(inner); IsPropertyType(type)) {
+                    info.InnerType = std::move(type);
+                    info.InnerSize = Field<int32_t>(inner, layout.ElementSize);
+                    break;
+                }
+            }
+        result.push_back(std::move(info));
+    }
+    return result;
+}
+
+static const PropertyLayout* FindPropertyLayout()
+{
+    static const PropertyLayout* const found = []() -> const PropertyLayout* {
+        if (const UClass* engine = FindClass("Engine"))
+            for (const PropertyLayout& layout : PropertyLayouts)
+                for (const PropertyInfo& info : ReadProperties(engine, layout))
+                    if (info.Name == "FixedFrameRate" && info.Type == "FloatProperty")
+                        return &layout;
+        LOG_F(WARNING, "Unknown FProperty layout: reflection is unavailable");
+        return nullptr;
+    }();
+    return found;
+}
+
+std::vector<PropertyInfo> PropertiesOf(const UClass* cls, const UClass* end)
+{
+    std::vector<PropertyInfo> result;
+    const PropertyLayout* layout = FindPropertyLayout();
+    for (; layout && cls && cls != end; cls = Field<UClass*>(cls, SuperStruct))
+        for (PropertyInfo& info : ReadProperties(cls, *layout))
+            result.push_back(std::move(info));
     return result;
 }
 
@@ -276,13 +369,52 @@ void SetVisibility(UObject* component, bool visible, bool propagate)
     CallFunction(component, ref, &params);
 }
 
-void SetHiddenInGame(UObject* component, bool hidden, bool propagate)
+bool IsVisible(UObject* component)
 {
     struct {
-        bool NewHidden, PropagateToChildren;
-    } params { hidden, propagate };
-    static FunctionRef ref { "SceneComponent", "SetHiddenInGame" };
+        bool ReturnValue;
+    } params { false };
+    static FunctionRef ref { "SceneComponent", "IsVisible" };
     CallFunction(component, ref, &params);
+    return params.ReturnValue;
+}
+
+FLinearColor GetLightColor(UObject* light)
+{
+    struct {
+        FLinearColor ReturnValue;
+    } params;
+    static FunctionRef ref { "LightComponentBase", "GetLightColor" };
+    CallFunction(light, ref, &params);
+    return params.ReturnValue;
+}
+
+void SetLightColor(UObject* light, const FLinearColor& color)
+{
+    struct {
+        FLinearColor NewLightColor;
+        bool SRGB;
+    } params { color, true };
+    static FunctionRef ref { "LightComponent", "SetLightColor" };
+    CallFunction(light, ref, &params);
+}
+
+void SetLightingChannels(UObject* light, uint8_t channels)
+{
+    struct {
+        bool Channel0, Channel1, Channel2;
+    } params { (channels & 1) != 0, (channels & 2) != 0, (channels & 4) != 0 };
+    static FunctionRef ref { "LightComponent", "SetLightingChannels" };
+    CallFunction(light, ref, &params);
+}
+
+void SetAffectTranslucentLighting(UObject* light, bool affect)
+{
+    struct {
+        bool Affect;
+    } params { affect };
+    static FunctionRef ref { "LightComponent", "SetAffectTranslucentLighting" };
+    CallFunction(light, ref, &params);
 }
 
 float GetWidgetRenderOpacity(UObject* widget)
@@ -336,6 +468,17 @@ int GetNumMaterials(UObject* component)
         int32_t ReturnValue;
     } params { 0 };
     static FunctionRef ref { "PrimitiveComponent", "GetNumMaterials" };
+    CallFunction(component, ref, &params);
+    return params.ReturnValue;
+}
+
+UObject* GetMaterial(UObject* component, int index)
+{
+    struct {
+        int32_t ElementIndex;
+        UObject* ReturnValue;
+    } params { index, nullptr };
+    static FunctionRef ref { "PrimitiveComponent", "GetMaterial" };
     CallFunction(component, ref, &params);
     return params.ReturnValue;
 }

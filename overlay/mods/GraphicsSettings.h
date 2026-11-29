@@ -10,6 +10,7 @@
 #include "menu/Widgets.h"
 #include "mods/Fsr4.h"
 #include "mods/HudHider.h"
+#include "mods/Lights.h"
 #include "mods/Mod.h"
 
 namespace overlay {
@@ -34,9 +35,7 @@ private:
     void SelectAntiAliasing(); // shows the loaded choice in the menu
     void ApplyConsoleConfig();
     void SetPostProcessingVolumesEnabled(bool enabled);
-    void SetCharacterLightsHidden(bool hidden);
-    void ApplyCharacterLightColor();
-    void SetOtherLightsVisible(bool visible);
+    void ApplyLights();
 
     GameThread& m_gameThread;
     int m_globalIlluminationQuality = 0;
@@ -53,10 +52,11 @@ private:
     bool m_disableUpscaling = false;
     bool m_disableCharacterLights = false;
     bool m_applyCustomCharacterLightingColor = false;
+    bool m_disableWaterLighting = false;
     bool m_disableOtherLights = false;
     bool m_oledFix = true;
-    std::vector<void*> m_hiddenLights;
     bool m_hideHud = false;
+    Lights m_lights;
     HudHider m_hudHider;
 };
 

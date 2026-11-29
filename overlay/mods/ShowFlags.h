@@ -2,8 +2,10 @@
 // Unreal engine show flags and the Lit / Unlit view mode.
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <optional>
 
 #include "game/GameThread.h"
 #include "menu/Widgets.h"
@@ -21,6 +23,7 @@ public:
     void Load(const YAML::Node& section) override;
     void Save(YAML::Node section) const override;
     void DrawSettings() override;
+    void ForceOff(const char* name, bool off); // game thread; call every frame while off
 
 private:
     uint32_t* LiveFlags() const;
@@ -32,6 +35,10 @@ private:
     DropDownMenu m_viewModeMenu;
     std::array<bool, FlagCount> m_flags {};
     std::array<bool, FlagCount> m_loaded {}; // flags the user changed: the only ones saved and applied
+    std::optional<std::array<uint32_t, FlagCount / 32>> m_gameDefaults; // before anything was applied
+    std::atomic<bool> m_haveDefaults { false };
+    std::array<bool, FlagCount> m_forcedOff {};
+    std::array<bool, FlagCount> m_beforeForced {};
     bool m_viewModeChosen = false;           // likewise for the view mode
     std::chrono::steady_clock::time_point m_created = std::chrono::steady_clock::now();
 };

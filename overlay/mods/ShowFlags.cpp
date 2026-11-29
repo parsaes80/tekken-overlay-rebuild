@@ -2,6 +2,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <cstring>
 
 #include "core/Memory.h"
@@ -83,6 +84,9 @@ ShowFlags::ShowFlags(GameThread& gameThread, void* applyViewMode, int64_t viewMo
         if (!world || unreal::GetName(world) == "Boot")
             return;
         applied = true;
+        const uint32_t* flags = LiveFlags();
+        m_gameDefaults = { flags[0], flags[1], flags[2] };
+        m_haveDefaults = true;
         ApplyAll();
     });
 }
@@ -148,6 +152,23 @@ void ShowFlags::ApplyAll()
     });
 }
 
+void ShowFlags::ForceOff(const char* name, bool off)
+{
+    const int i = FlagIndex(name);
+    if (i < 0 || (!off && !m_forcedOff[i]))
+        return;
+    uint32_t* flags = LiveFlags();
+    if (!flags)
+        return;
+    uint32_t& word = flags[i / 32];
+    const uint32_t bit = 1u << (i % 32);
+    if (off && !m_forcedOff[i])
+        m_beforeForced[i] = word & bit;
+    const bool on = !off && (m_loaded[i] ? m_flags[i] : m_beforeForced[i]);
+    word = on ? word | bit : word & ~bit;
+    m_forcedOff[i] = off;
+}
+
 void ShowFlags::DrawSettings()
 {
     uint32_t* flags = LiveFlags();
@@ -180,11 +201,17 @@ void ShowFlags::DrawSettings()
         checkbox(name);
     ImGui::EndGroup();
 
-    if (ImGui::Button("Restore To Defaults")) { // FUN_18001f270
+    if (ImGui::Button("Restore To Defaults") && m_haveDefaults) { // the original turns every flag on, even debug views
         m_viewModeIndex = 3;
         m_viewModeMenu.SetSelected(ViewModeToMenuIndex(3));
-        m_flags.fill(true);
+        m_viewModeChosen = true;
         ApplyAll();
+        m_gameThread.Run([this] {
+            if (uint32_t* live = LiveFlags())
+                std::copy(m_gameDefaults->begin(), m_gameDefaults->end(), live);
+            m_loaded.fill(false);
+            m_viewModeChosen = false;
+        });
     }
 }
 
