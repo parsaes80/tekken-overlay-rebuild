@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 
 #include "core/Diagnostics.h"
 #include "core/Hook.h"
@@ -132,6 +133,12 @@ void FsrUpscaler::SetStatus(std::string status)
         LOG_F(INFO, "FSR: %s", m_status.c_str());
 }
 
+int FsrUpscaler::MajorVersion(const std::string& name)
+{
+    const size_t digit = name.find_first_of("0123456789");
+    return digit == std::string::npos ? 0 : std::atoi(name.c_str() + digit);
+}
+
 bool FsrUpscaler::LoadDll()
 {
     if (m_dllTried)
@@ -226,12 +233,7 @@ bool FsrUpscaler::CreateContext(Context& context, const fsr2::DispatchDescriptio
     description.maxRenderSize = { context.MaxRenderSize.Width, context.MaxRenderSize.Height };
     description.maxUpscaleSize = { context.DisplaySize.Width, context.DisplaySize.Height };
     description.fpMessage = OnFfxMessage;
-    ffxOverrideVersion version {}; // AMD lists the best version this GPU supports first
-    version.header.type = FFX_API_DESC_TYPE_OVERRIDE_VERSION;
-    if (count > 0) {
-        version.versionId = ids[0];
-        backend.header.pNext = &version.header;
-    }
+    // No version override: AMD picks the newest one for this GPU, which may come with the driver.
     const auto result = g_ffx.Create(&context.Ffx, &description.header, nullptr);
     device->Release();
     if (result != FFX_API_RETURN_OK || !context.Ffx) {
@@ -379,6 +381,7 @@ bool FsrUpscaler::OnDispatch(void* game, const fsr2::DispatchDescription& d)
     const bool known = created && g_ffx.Query(&context.Ffx, &provider.header) == FFX_API_RETURN_OK && provider.versionName;
     if (known) {
         m_version = provider.versionName;
+        m_majorVersion = MajorVersion(m_version);
         LOG_F(INFO, "FSR: running version %s", m_version.c_str());
     }
     char text[128];

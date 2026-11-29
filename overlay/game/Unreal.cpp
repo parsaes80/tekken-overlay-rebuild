@@ -348,6 +348,17 @@ int GetConsoleInt(const std::wstring& variable)
     return params.ReturnValue;
 }
 
+float GetConsoleFloat(const std::wstring& variable)
+{
+    struct {
+        FString VariableName;
+        float ReturnValue;
+    } params { FString(variable), 0.0f };
+    static FunctionRef ref { "KismetSystemLibrary", "GetConsoleVariableFloatValue" };
+    CallFunction(nullptr, ref, &params);
+    return params.ReturnValue;
+}
+
 UObject* SpawnObject(UClass* cls, UObject* outer)
 {
     struct {

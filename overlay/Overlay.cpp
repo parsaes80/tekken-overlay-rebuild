@@ -124,8 +124,8 @@ void Overlay::CreateMods()
     m_settings = std::make_shared<SettingsFile>(Paths::Settings());
 
     m_menuFont = std::make_shared<MenuFont>();
-    auto fsr4 = std::make_shared<Fsr4>(*m_gameThread, *m_gameplay, m_fsrUpscaler);
-    auto graphics = std::make_shared<GraphicsSettings>(*m_gameThread, *m_gameplay, *fsr4);
+    auto upscaling = std::make_shared<Upscaling>(*m_gameThread, *m_gameplay, m_fsrUpscaler);
+    auto graphics = std::make_shared<GraphicsSettings>(*m_gameThread, *m_gameplay, *upscaling);
     auto fps = std::make_shared<FpsUnlocker>(*m_gameplay, reinterpret_cast<float**>(m_addresses.FPSVariable.Value));
     auto flags = std::make_shared<ShowFlags>(
         *m_gameThread, reinterpret_cast<void*>(m_addresses.ApplyViewMode.Value),
@@ -143,7 +143,7 @@ void Overlay::CreateMods()
         reinterpret_cast<void*>(m_addresses.PerformAnimationProcessing.Value));
     m_watermark = std::make_shared<Watermark>(*graphics);
 
-    m_mods = { m_menuFont, fps, performance, flags, fov, networkLag, console, interpolation, fsr4, graphics, m_watermark };
+    m_mods = { m_menuFont, fps, performance, flags, fov, networkLag, console, interpolation, upscaling, graphics, m_watermark };
     for (auto& mod : m_mods)
         mod->Load(m_settings->Section(mod->SettingsKey()));
 

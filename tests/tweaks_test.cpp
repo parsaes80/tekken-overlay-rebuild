@@ -21,6 +21,7 @@
 #include "mods/Lights.h"
 #include "mods/PerformanceTweaks.h"
 #include "mods/ShowFlags.h"
+#include "mods/Upscaling.h"
 
 using namespace overlay;
 namespace O = unreal::Offsets;
@@ -46,6 +47,9 @@ static uint8_t* g_chunks[1] = { g_chunk };
 static uint8_t g_objectArray[0x40];
 static std::map<void*, FLinearColor> g_lightColors;
 static std::map<void*, bool> g_visible;
+static std::vector<std::wstring> g_commands;
+static std::map<std::wstring, float> g_variables;
+static bool g_dlssSupported = false, g_dlaaSupported = true;
 static std::map<void*, std::vector<void*>> g_materials;
 static std::map<void*, void*> g_meshMaterial; // what a null override falls back to
 
@@ -91,6 +95,27 @@ static void ProcessEvent(void* object, void* function, void* params)
         Field<void*>(params, 8) = material ? material : g_meshMaterial[object];
     } else if (name == "SetMaterial")
         g_materials[object][Field<int32_t>(params, 0)] = Field<void*>(params, 8);
+    else if (name == "ExecuteConsoleCommand") {
+        const std::wstring command = Field<unreal::FString>(params, 8).Data;
+        g_commands.push_back(command);
+        if (const size_t space = command.find(L' '); space != std::wstring::npos && command[space + 1] != L'=')
+            g_variables[command.substr(0, space)] = std::stof(command.substr(space + 1));
+    } else if (name == "GetConsoleVariableFloatValue")
+        Field<float>(params, 16) = g_variables[Field<unreal::FString>(params, 0).Data];
+    else if (name == "GetConsoleVariableIntValue")
+        Field<int32_t>(params, 16) = static_cast<int32_t>(g_variables[Field<unreal::FString>(params, 0).Data]);
+    else if (name == "IsDLSSSupported")
+        bytes[0] = g_dlssSupported;
+    else if (name == "QueryDLSSSupport")
+        bytes[0] = g_dlssSupported ? 0 : 2;
+    else if (name == "IsDLSSModeSupported")
+        bytes[1] = bytes[0] != 2 || g_dlaaSupported;
+    else if (name == "SetDLSSMode" && g_dlssSupported) {
+        const std::map<int, float> percentages { { 2, 100.0f }, { 4, 66.67f }, { 5, 58.0f }, { 6, 50.0f } };
+        const auto it = percentages.find(bytes[8]);
+        g_variables[L"r.ScreenPercentage"] = it != percentages.end() ? it->second : 100.0f;
+        g_variables[L"r.NGX.DLSS.Enable"] = it != percentages.end();
+    }
 }
 
 static void* g_vtable[128];
@@ -213,6 +238,12 @@ int main()
     for (const char* f : { "GetNumMaterials", "GetMaterial", "SetMaterial" })
         NewFunction(primitive, f);
 
+    auto* kismet = NewClass("KismetSystemLibrary", object);
+    for (const char* f : { "ExecuteConsoleCommand", "GetConsoleVariableFloatValue", "GetConsoleVariableIntValue" })
+        NewFunction(kismet, f);
+    auto* dlss = NewClass("DLSSLibrary", object);
+    for (const char* f : { "IsDLSSSupported", "QueryDLSSSupport", "IsDLSSModeSupported", "SetDLSSMode" })
+        NewFunction(dlss, f);
     NewProperty(engine, "FloatProperty", "FixedFrameRate", 0x9E0, 4);
     NewProperty(lightController, "ObjectProperty", "KeyLight", 0x2B8, 8);
     NewProperty(lightController, "ObjectProperty", "Target", 0x2C0, 8);
@@ -398,6 +429,58 @@ int main()
     Check(g_seenFlags == 5 && Field<uint8_t>(view, 0x4C) == 4, "and constrains one that isn't, or it would be ignored");
     run("{IsEnabled: false, WantedFOV: 70}");
     Check(g_seenFov == 40, "disabled does nothing");
+
+    // ---- DLSS where the game supports it, else FSR
+    {
+        void (*volatile modeTick)(void*, float) = &StubGameModeTick;
+        auto tick = [&] { modeTick(nullptr, 0.016f); };
+        auto upscaler = std::make_shared<FsrUpscaler>();
+        const std::map<std::wstring, float> before {
+            { L"r.FidelityFX.FSR2.Enabled", 0.0f }, { L"r.XeSS.Enabled", 1.0f },    { L"r.TemporalAA.Upsampling", 1.0f },
+            { L"r.TemporalAA.Upscaler", 1.0f },     { L"r.NGX.DLSS.Enable", 0.0f }, { L"r.ScreenPercentage", 100.0f },
+        };
+        auto same = [&] {
+            for (const auto& [name, value] : before)
+                if (g_variables[name] != value)
+                    return false;
+            return true;
+        };
+        g_variables = before;
+        Upscaling other(gameThread, gameplay, upscaler);
+        other.Load(YAML::Load("{Enabled: true}"));
+        Check(other.MenuOption().Name.rfind("FSR", 0) == 0 && !other.Enabled(), "other GPUs are offered FSR");
+
+        g_dlssSupported = true;
+        Upscaling nvidia(gameThread, gameplay, upscaler);
+        nvidia.Load(YAML::Load("{Enabled: false, Quality: 1}"));
+        Check(nvidia.MenuOption().Name == "DLSS", "Nvidia GPUs are offered DLSS instead");
+        g_commands.clear();
+        nvidia.SetEnabled(true);
+        tick();
+        Check(g_variables[L"r.NGX.DLSS.Enable"] == 1 && g_variables[L"r.ScreenPercentage"] == 66.67f, "turns on DLSS at the chosen quality");
+        Check(g_variables[L"r.XeSS.Enabled"] == 0 && g_variables[L"r.FidelityFX.FSR2.Enabled"] == 0, "and the other upscalers off");
+        Check(g_commands == std::vector<std::wstring>({ L"r.XeSS.Enabled 0.000000" }), "sets only variables that differ");
+        g_commands.clear();
+        nvidia.Apply();
+        tick();
+        Check(g_commands.empty(), "re-applying it changes nothing while it is on");
+        g_variables[L"r.ScreenPercentage"] = 80;
+        nvidia.Apply();
+        tick();
+        Check(g_variables[L"r.ScreenPercentage"] == 66.67f, "the resolution comes back when the game resets it");
+        nvidia.SetEnabled(false);
+        tick();
+        Check(same(), "turning it off restores the game's values");
+
+        g_dlaaSupported = false;
+        nvidia.Load(YAML::Load("{Enabled: false, Quality: 0}"));
+        nvidia.SetEnabled(true);
+        tick();
+        Check(same(), "an unsupported mode changes nothing");
+        nvidia.SetEnabled(false);
+        tick();
+        Check(same(), "and can be turned off");
+    }
 
     std::puts(g_failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED");
     std::fflush(stdout);

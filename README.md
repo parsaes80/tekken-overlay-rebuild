@@ -35,14 +35,25 @@ and follow [Installing](#installing). There is no injector to run: the mod loads
 
 Tested on Windows and on Linux with Proton.
 
-### FSR 4
+### FSR 4 and DLSS
 
-1. Download `amd_fidelityfx_upscaler_dx12.dll` from AMD's
-   [FSR SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/main/Kits/FidelityFX/signedbin) and put it in
-   the `TekkenOverlay` folder. It is AMD's closed-source file and is not part of this project.
-2. Press **F1** and set **Anti Aliasing Method** to **FSR 4**. The line below shows the version that is running.
+The last entry of **Anti Aliasing Method** depends on the graphics card; the line below it shows what is running.
 
-GPUs without FSR 4 get the newest FSR they support. If anything fails, the game's own FSR 2 is used.
+| Graphics card | Entry | What runs |
+|---|---|---|
+| Nvidia RTX | DLSS | the DLSS that ships with the game |
+| Radeon RX 9000 | FSR 4 / 3.1 | FSR 4 (FP8 model) |
+| Radeon RX 7000 and RX 6000 | FSR 4 / 3.1 | FSR 4 (INT8 model) |
+| other cards | FSR 4 / 3.1 | FSR 3.1 |
+
+AMD's DLL chooses the FSR version and model, and the driver may provide a newer one. Only an RX 6700 XT has been tested;
+the other rows follow AMD's and Nvidia's documentation.
+
+FSR needs one file: download `amd_fidelityfx_upscaler_dx12.dll` from AMD's
+[FSR SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/main/Kits/FidelityFX/signedbin) and put it in the
+`TekkenOverlay` folder. It is AMD's closed-source file and is not part of this project. DLSS needs nothing.
+
+If anything fails, the game's own FSR 2 is used.
 
 
 ## Why
@@ -70,11 +81,11 @@ GPUs without FSR 4 get the newest FSR they support. If anything fails, the game'
   and camera cuts are not blended.
 
 **Graphics**
-- **FSR 4** *(new in this rebuild, experimental)*: runs AMD FSR 4 in place of the game's FSR 2, at native resolution or
-  upscaled, as an anti-aliasing method. See [FSR 4](#fsr-4).
+- **FSR 4 / DLSS** *(new in this rebuild, experimental)*: AMD FSR 4 in place of the game's FSR 2, or the game's DLSS on
+  Nvidia RTX cards, at native resolution or upscaled, as an anti-aliasing method. See [FSR 4 and DLSS](#fsr-4-and-dlss).
 - Global illumination and reflection quality and method (e.g. Lumen, SSGI, SSR), anti-aliasing method
-  (TAA, TSR, FXAA, MSAA or off), disable upscaling.
-- Lighting: disable baked lighting, character lights or other lights; custom character light colour.
+  (TAA, TSR, FXAA, MSAA or off).
+- Lighting: disable character lights, their light on water, or other lights; custom character light colour.
 - Engine show flags (toggle individual rendering features) and Lit / Unlit view mode.
 - Field of view, aspect-ratio "black bars" fix, preserve vertical FOV.
 - A custom list of Unreal console commands, applied at every fight start.
@@ -155,7 +166,7 @@ The build stops with an error if a submodule is not at its pinned commit; run
 ## Differences from the original
 
 - **Loads without an injector,** through the `dwmapi.dll` proxy.
-- **Added:** the precise frame limiter, Hide All HUD Elements, FSR 4 and a "Game default" anti-aliasing choice.
+- **Added:** the precise frame limiter, Hide All HUD Elements, FSR 4 / DLSS and a "Game default" anti-aliasing choice.
 - **Improved:**
   - Interpolation uses one timing value per frame, taken from the gameplay clock, for the camera, fighters and
     bones, and restarts after teleports and camera cuts.
@@ -171,7 +182,8 @@ The build stops with an error if a submodule is not at its pinned commit; run
   - Character lights are found by name: in the current game the original's fixed offsets miss one light and the color.
   - FOV is applied when you press Enter, is limited to 5-150, and only changes the projection.
   - The menu font falls back to Tahoma, Arial or ImGui's own font where Segoe UI is missing (Proton).
-- **Removed from the menu:** Credits OLED Fix (the credits aren't drawn). Disable Baked-in Lighting is greyed out; it has
+- **Removed:** Credits OLED Fix (the credits aren't drawn) and Disable Upscaling (it only made upscaling blocky, and left
+  unticked it forced a softer filter than the game's). Disable Baked-in Lighting is greyed out; it has
   no effect in the original either.
 - **Not reconstructed:** "Simplified Stages" (its per-stage geometry tables were not recovered, so the option
   is disabled), the donation reminder pop-up, and the Tekken 7 DLL.

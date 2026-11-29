@@ -152,6 +152,12 @@ DropDownMenu::DropDownMenu(std::string id, std::vector<Option> options, int sele
     SetSelected(selected);
 }
 
+void DropDownMenu::SetOptions(std::vector<Option> options)
+{
+    m_options = std::move(options);
+    SetSelected(m_selected);
+}
+
 void DropDownMenu::SetSelected(int index)
 {
     m_selected = m_options.empty() ? 0 : std::clamp(index, 0, static_cast<int>(m_options.size()) - 1);

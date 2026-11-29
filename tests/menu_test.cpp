@@ -113,8 +113,8 @@ int main()
     GameThread gameThread(reinterpret_cast<void*>(&StubGameModeTick));
     Gameplay gameplay(reinterpret_cast<void*>(&StubTekkenTick), nullptr, nullptr);
     auto upscaler = std::make_shared<FsrUpscaler>();
-    Fsr4 fsr4(gameThread, gameplay, upscaler);
-    GraphicsSettings graphics(gameThread, gameplay, fsr4);
+    Upscaling upscaling(gameThread, gameplay, upscaler);
+    GraphicsSettings graphics(gameThread, gameplay, upscaling);
     FpsUnlocker fps(gameplay, nullptr);
     MenuFont font;
     ShowFlags flags(gameThread, nullptr, 0, 0);

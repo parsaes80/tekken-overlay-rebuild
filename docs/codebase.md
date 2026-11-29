@@ -30,7 +30,7 @@ overlay/                     Tekken8Overlay.dll
     GpuProfiler.*            diagnostics: GPU time per pass, named by the game's GPU crash breadcrumbs (gpu-profile.txt)
     WindowHook.*             window messages; swallows mouse input while the menu is open
   mods/                      one .h and .cpp per mod, all deriving from Mod.h
-    FpsUnlocker  Interpolation (+ InterpolationHistory.h)  GraphicsSettings  Fsr4  HudHider  ShowFlags
+    FpsUnlocker  Interpolation (+ InterpolationHistory.h)  GraphicsSettings  Upscaling (+ Dlss)  Lights  HudHider  ShowFlags
     PerformanceTweaks  FovChanger  NetworkLag  Console  MenuFont  Watermark
   menu/
     Menu.*  Pages.*          the Settings window and its two pages
@@ -162,7 +162,12 @@ Every `Hook<Sig, Id>` instantiation owns one static trampoline, so each Sig+Id p
 - **FSR 4:** the game exports FSR 2.2 by name, so no patterns are needed. Its context is still created; only the dispatch
   is replaced, with the same D3D12 resources, and any failure falls through to FSR 2. Mode 1's ratio is overridden because
   the plugin uses it both as its setting and as the upper limit. `fsr_upscaler_test` runs all of it against a fake game; with
-  AMD's DLL next to the exe and a GPU it also renders. Off by default.
+  AMD's DLL next to the exe and a GPU it also renders. Off by default. No `ffxOverrideVersion` is sent: pinning a version opts
+  out of newer ones from the driver. The game's reactive mask is turned off only once FSR 4 runs, because FSR 3.1 uses it.
+  Reported as an Nvidia card under Proton (and without Proton's `amdxc64`), AMD's DLL runs 3.1.6; with it, `FSR 4.1.1 *`.
+- **DLSS:** offered instead of FSR where `DLSSLibrary::IsDLSSSupported` says so (asked once, in `Upscaling::Load`).
+  `SetDLSSMode` sets `r.ScreenPercentage` and `r.NGX.DLSS.Enable`, with code priority; variables are set from the console only
+  when they differ, because console priority outranks the game's options. Not tested on an Nvidia card.
 - **Anti-aliasing:** "Game default" sends no `r.AntiAliasingMethod`; the original always forces one (TAA by default).
 - **Process exit:** `DllMain` tears the overlay down only on `FreeLibrary` (injector eject, `lpReserved` null), and
   `g_overlay` is a reference so the C++ runtime has no static object to destroy at exit. Separately, Steam's library can

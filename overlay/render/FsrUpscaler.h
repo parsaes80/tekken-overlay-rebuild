@@ -29,6 +29,8 @@ public:
     void SetRatio(float ratio) { m_ratio = ratio; }             // display size / render size, 1 = native AA
     void SetSharpness(float sharpness) { m_sharpness = sharpness; } // 0..1, 0 = no sharpening pass
     std::string Status(); // one line for the menu
+    int RunningMajorVersion() const { return m_majorVersion; } // 4, 3, ...; 0 until it has run
+    static int MajorVersion(const std::string& name);          // of "4.1.2" or "FSR 4.1.2 *"
     bool CalledWithin(std::chrono::milliseconds time) const; // whether the game used its FSR 2 that recently
 
 private:
@@ -56,6 +58,7 @@ private:
 
     std::atomic<bool> m_enabled { false };
     std::atomic<std::chrono::steady_clock::rep> m_lastCall { 0 };
+    std::atomic<int> m_majorVersion { 0 };
     std::atomic<float> m_ratio { 1.0f }, m_sharpness { 0.0f };
 
     std::mutex m_mutex; // everything below: the game's render threads and the menu

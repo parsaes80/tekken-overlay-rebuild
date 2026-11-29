@@ -59,21 +59,19 @@ std::vector<DropDownMenu::Option> AntiAliasingOptions()
              { "FXAA", "Fast Approximate Anti-Aliasing." },
              { "TAA", "Temporal Anti-Aliasing." },
              { "MSAA", "Multisample Anti-Aliasing. Only available on the desktop forward renderer." },
-             { "TSR", "Temporal Super-Resolution." },
-             { "FSR 4", "AMD FSR 4 in place of the game's FSR 2. Needs amd_fidelityfx_upscaler_dx12.dll from AMD's FSR SDK in "
-                        "the TekkenOverlay folder; GPUs without FSR 4 get the newest FSR they support." } };
+             { "TSR", "Temporal Super-Resolution." } };
 }
 
 // Entries of the Anti Aliasing Method menu; 1..5 are r.AntiAliasingMethod 0..4.
-constexpr int GameDefaultAA = 0, FirstMethodAA = 1, Fsr4AA = 6;
+constexpr int GameDefaultAA = 0, FirstMethodAA = 1, UpscalingAA = 6;
 
-GraphicsSettings::GraphicsSettings(GameThread& gameThread, Gameplay& gameplay, Fsr4& fsr4)
+GraphicsSettings::GraphicsSettings(GameThread& gameThread, Gameplay& gameplay, Upscaling& upscaling)
     : m_giQualityMenu("##GlobalIlluminationQuality", QualityOptions(), 0, DropDownWidth),
       m_reflectionQualityMenu("##ReflectionQuality", QualityOptions(), 0, DropDownWidth),
       m_giMethodMenu("##GlobalIlluminationMethod", GlobalIlluminationOptions(), 2, DropDownWidth),
       m_reflectionMethodMenu("##ReflectionMethod", ReflectionOptions(), 2, DropDownWidth),
       m_aaMethodMenu("##AntiAliasingMethod", AntiAliasingOptions(), GameDefaultAA, DropDownWidth), m_gameThread(gameThread),
-      m_fsr4(fsr4), m_lights(gameplay), m_hudHider(gameplay)
+      m_upscaling(upscaling), m_lights(gameplay), m_hudHider(gameplay)
 {
     // Most of these reset when a map loads, so everything is re-applied at fight start.
     gameplay.FightStart.Connect([this] { ApplyAll(); });
@@ -92,7 +90,6 @@ void GraphicsSettings::Load(const YAML::Node& section)
     m_consoleConfig = Get(section, "LastAppliedConfig", std::string());
     m_disablePostProcessingVolumes = Get(section, "ShouldDisablePostProcessingVolumes", false);
     m_disableBakedInLighting = Get(section, "ShouldDisableBakedInLighting", false);
-    m_disableUpscaling = Get(section, "ShouldDisableUpscaling", false);
     m_disableCharacterLights = Get(section, "ShouldDisableCharacterLights", false);
     m_applyCustomCharacterLightingColor = Get(section, "ShouldApplyCustomCharacterLightingColor", false);
     m_disableWaterLighting = Get(section, "ShouldDisableWaterLighting", false); // not in the original's settings
@@ -106,6 +103,9 @@ void GraphicsSettings::Load(const YAML::Node& section)
     m_reflectionQualityMenu.SetSelected(m_reflectionQuality);
     m_giMethodMenu.SetSelected(m_globalIlluminationMethod);
     m_reflectionMethodMenu.SetSelected(m_reflectionMethod);
+    auto options = AntiAliasingOptions(); // the upscaler depends on the GPU
+    options.push_back(m_upscaling.MenuOption());
+    m_aaMethodMenu.SetOptions(std::move(options));
     SelectAntiAliasing();
 }
 
@@ -124,7 +124,6 @@ void GraphicsSettings::Save(YAML::Node section) const
     section["LastAppliedConfig"] = m_consoleConfig;
     section["ShouldDisablePostProcessingVolumes"] = m_disablePostProcessingVolumes;
     section["ShouldDisableBakedInLighting"] = m_disableBakedInLighting;
-    section["ShouldDisableUpscaling"] = m_disableUpscaling;
     section["ShouldDisableCharacterLights"] = m_disableCharacterLights;
     section["ShouldApplyCustomCharacterLightingColor"] = m_applyCustomCharacterLightingColor;
     section["ShouldDisableWaterLighting"] = m_disableWaterLighting;
@@ -135,14 +134,14 @@ void GraphicsSettings::Save(YAML::Node section) const
 
 void GraphicsSettings::SelectAntiAliasing()
 {
-    m_aaMethodMenu.SetSelected(m_fsr4.Enabled() ? Fsr4AA : m_gameDefaultAA ? GameDefaultAA : FirstMethodAA + m_aaMethod);
+    m_aaMethodMenu.SetSelected(m_upscaling.Enabled() ? UpscalingAA : m_gameDefaultAA ? GameDefaultAA : FirstMethodAA + m_aaMethod);
 }
 
 void GraphicsSettings::ApplyAntiAliasing()
 {
     if (!m_gameDefaultAA)
         m_gameThread.ExecuteConsoleCommand(L"r.AntiAliasingMethod =" + std::to_wstring(m_aaMethod));
-    m_fsr4.Apply();
+    m_upscaling.Apply();
 }
 
 void GraphicsSettings::ApplyAll()
@@ -162,7 +161,6 @@ void GraphicsSettings::ApplyAll()
         unreal::ExecuteConsoleCommand(L"r.ReflectionMethod =" + std::to_wstring(reflectionMethod));
     });
 
-    m_gameThread.ExecuteConsoleCommand(m_disableUpscaling ? L"r.Upscale.Quality =0" : L"r.Upscale.Quality =1");
     SetPostProcessingVolumesEnabled(!m_disablePostProcessingVolumes);
     ApplyConsoleConfig();
 }
@@ -235,20 +233,16 @@ void GraphicsSettings::DrawSettings()
     if (m_aaMethodMenu.Draw()) {
         const int choice = m_aaMethodMenu.Selected();
         m_gameDefaultAA = choice == GameDefaultAA;
-        if (choice == Fsr4AA)
+        if (choice == UpscalingAA)
             m_aaMethod = 2; // the game only runs an upscaler with TAA or TSR
         else if (choice != GameDefaultAA)
             m_aaMethod = choice - FirstMethodAA;
-        m_fsr4.SetEnabled(choice == Fsr4AA);
+        m_upscaling.SetEnabled(choice == UpscalingAA);
         ApplyAntiAliasing();
     }
-    if (m_fsr4.Enabled())
-        m_fsr4.DrawSettings();
+    if (m_upscaling.Enabled())
+        m_upscaling.DrawSettings();
 
-    if (ImGui::Checkbox("Disable Upscaling", &m_disableUpscaling))
-        m_gameThread.ExecuteConsoleCommand(m_disableUpscaling ? L"r.Upscale.Quality =0" : L"r.Upscale.Quality =1");
-    HelpMarker("Disables upscaling to the set resolution and allows images to be rendered in a lower than the set "
-               "resolution.");
     {
         DisabledScope neverWorked(true); // the original stores the choice and nothing reads it
         ImGui::Checkbox("Disable Baked-in Lighting", &m_disableBakedInLighting);

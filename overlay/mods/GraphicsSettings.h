@@ -8,7 +8,7 @@
 #include "game/GameThread.h"
 #include "game/Unreal.h"
 #include "menu/Widgets.h"
-#include "mods/Fsr4.h"
+#include "mods/Upscaling.h"
 #include "mods/HudHider.h"
 #include "mods/Lights.h"
 #include "mods/Mod.h"
@@ -17,7 +17,7 @@ namespace overlay {
 
 class GraphicsSettings : public Mod {
 public:
-    GraphicsSettings(GameThread& gameThread, Gameplay& gameplay, Fsr4& fsr4);
+    GraphicsSettings(GameThread& gameThread, Gameplay& gameplay, Upscaling& upscaling);
     const char* SettingsKey() const override { return "Tekken8Overlay::BusinessLayer::DisplaySettings"; }
     void Load(const YAML::Node& section) override;
     void Save(YAML::Node section) const override;
@@ -44,12 +44,11 @@ private:
     int m_reflectionMethod = 2;
     int m_aaMethod = 2;         // r.AntiAliasingMethod
     bool m_gameDefaultAA = true; // leave the game's choice alone
-    Fsr4& m_fsr4;
+    Upscaling& m_upscaling;
     unreal::FLinearColor m_lightColor;
     std::string m_consoleConfig;
     bool m_disablePostProcessingVolumes = false;
     bool m_disableBakedInLighting = false;
-    bool m_disableUpscaling = false;
     bool m_disableCharacterLights = false;
     bool m_applyCustomCharacterLightingColor = false;
     bool m_disableWaterLighting = false;

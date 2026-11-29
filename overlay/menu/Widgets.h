@@ -46,6 +46,7 @@ public:
     bool Draw();
     int Selected() const { return m_selected; }
     void SetSelected(int index);
+    void SetOptions(std::vector<Option> options);
 
 private:
     std::string m_id;

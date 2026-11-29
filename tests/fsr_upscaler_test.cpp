@@ -177,6 +177,9 @@ int main(int argc, char** argv)
     auto dispatch = Export<int(void*, const fsr2::DispatchDescription*)>("ffxFsr2ContextDispatch");
     auto ratio = Export<float(int)>("ffxFsr2GetUpscaleRatioFromQualityMode");
 
+    Check(FsrUpscaler::MajorVersion("4.1.2") == 4 && FsrUpscaler::MajorVersion("FSR 4.2.0 *") == 4
+              && FsrUpscaler::MajorVersion("3.1.6") == 3 && FsrUpscaler::MajorVersion("") == 0,
+          "reads version names, including the driver's");
     FsrUpscaler upscaler;
     Check(upscaler.GameSupported(), "finds the game's FSR 2 exports");
     Check(ratio(1) == 1.5f, "quality ratios are the game's while FSR 4 is off");
@@ -214,6 +217,8 @@ int main(int argc, char** argv)
         std::printf("status: %s\n", upscaler.Status().c_str());
         Check(g_originalDispatches == 2, "FSR 4 replaces the game's dispatch");
         Check(upscaler.Status().rfind("Running FSR ", 0) == 0, "reports the running version");
+        std::printf("major version %d\n", upscaler.RunningMajorVersion());
+        Check(upscaler.RunningMajorVersion() >= 2, "knows the major version");
         const double nativeError = MeanError(native, 1280, 720);
         std::printf("native AA mean error %.4f\n", nativeError);
         Check(nativeError < 0.01, "native AA output matches the scene");
