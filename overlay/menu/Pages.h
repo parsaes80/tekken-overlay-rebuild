@@ -1,6 +1,8 @@
 #pragma once
 // The two pages of the menu.
 
+#include <functional>
+
 #include "mods/Console.h"
 #include "mods/FovChanger.h"
 #include "mods/FpsUnlocker.h"
@@ -23,6 +25,7 @@ struct Pages {
     ShowFlags* showFlags;
     NetworkLag* networkLag;
     Console* console;
+    std::function<void()> drawDiagnostics; // empty unless diagnostics are on
 };
 
 void DrawDisplaySettingsPage(const Pages& pages);

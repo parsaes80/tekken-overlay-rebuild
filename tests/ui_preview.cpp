@@ -101,7 +101,9 @@ int main(int argc, char** argv)
     Gameplay tekken((void*)&StubTekkenTick, nullptr, nullptr);
     overlay::SettingsFile settings(std::filesystem::path(argv[1]).wstring());
 
-    auto display = std::make_shared<GraphicsSettings>(engine, tekken);
+    auto upscaler = std::make_shared<FsrUpscaler>();
+    auto fsr4 = std::make_shared<Fsr4>(engine, tekken, upscaler);
+    auto display = std::make_shared<GraphicsSettings>(engine, tekken, *fsr4);
     auto fps = std::make_shared<FpsUnlocker>(tekken, nullptr);
     auto font = std::make_shared<MenuFont>();
     auto perf = std::make_shared<PerformanceTweaks>(engine, tekken, nullptr);
@@ -111,7 +113,7 @@ int main(int argc, char** argv)
     auto console = std::make_shared<Console>(engine);
     auto interp = std::make_shared<Interpolation>(engine, tekken, nullptr, nullptr, nullptr);
     auto credits = std::make_shared<Watermark>(*display);
-    std::vector<std::shared_ptr<overlay::Mod>> mods { display, fps, font, perf, flags, fov, lag, console, interp, credits };
+    std::vector<std::shared_ptr<overlay::Mod>> mods { fsr4, display, fps, font, perf, flags, fov, lag, console, interp, credits };
     for (auto& mod : mods) mod->Load(settings.Section(mod->SettingsKey()));
 
     Pages pages { fps.get(), interp.get(), fov.get(), font.get(), display.get(), perf.get(), flags.get(), lag.get(), console.get() };

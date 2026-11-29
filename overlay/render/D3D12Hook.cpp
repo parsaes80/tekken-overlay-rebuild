@@ -155,6 +155,7 @@ void D3D12Hook::OnExecuteCommandLists(ID3D12CommandQueue* queue)
 
 void D3D12Hook::OnPresent(IDXGISwapChain3* swapChain)
 {
+    m_lastPresent = GetTickCount64();
     if (m_uninitialized)
         return;
 

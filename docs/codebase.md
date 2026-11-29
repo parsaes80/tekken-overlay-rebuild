@@ -26,9 +26,11 @@ overlay/                     Tekken8Overlay.dll
     Gameplay.*               Tekken tick hook: 60 Hz steps, frames, fight start
   render/
     D3D12Hook.*              Present / ResizeBuffers / ExecuteCommandLists hooks; draws ImGui
+    FsrUpscaler.*            hooks the game's exported ffxFsr2* and runs AMD's FSR 4 DLL instead (Fsr2Types.h: their layout)
+    GpuProfiler.*            diagnostics: GPU time per pass, named by the game's GPU crash breadcrumbs (gpu-profile.txt)
     WindowHook.*             window messages; swallows mouse input while the menu is open
   mods/                      one .h and .cpp per mod, all deriving from Mod.h
-    FpsUnlocker  Interpolation (+ InterpolationHistory.h)  GraphicsSettings  HudHider  ShowFlags
+    FpsUnlocker  Interpolation (+ InterpolationHistory.h)  GraphicsSettings  Fsr4  HudHider  ShowFlags
     PerformanceTweaks  FovChanger  NetworkLag  Console  MenuFont  Watermark
   menu/
     Menu.*  Pages.*          the Settings window and its two pages
@@ -157,7 +159,15 @@ Every `Hook<Sig, Id>` instantiation owns one static trampoline, so each Sig+Id p
   (overlay loaded by the dwmapi.dll proxy) that crashed the game in its own code (null `GEngine+0xD78`). Old files
   keep only their `false` flags. `ApplyViewMode` runs only when the view mode differs. Tested in
   `tests/show_flags_test.cpp`.
-- **Process exit:** `DllMain` tears the overlay down only on `FreeLibrary` (injector eject, `lpReserved` null).
+- **FSR 4:** the game exports FSR 2.2 by name, so no patterns are needed. Its context is still created; only the dispatch
+  is replaced, with the same D3D12 resources, and any failure falls through to FSR 2. Mode 1's ratio is overridden because
+  the plugin uses it both as its setting and as the upper limit. `fsr_upscaler_test` runs all of it against a fake game; with
+  AMD's DLL next to the exe and a GPU it also renders. Off by default.
+- **Anti-aliasing:** "Game default" sends no `r.AntiAliasingMethod`; the original always forces one (TAA by default).
+- **Process exit:** `DllMain` tears the overlay down only on `FreeLibrary` (injector eject, `lpReserved` null), and
+  `g_overlay` is a reference so the C++ runtime has no static object to destroy at exit. Separately, Steam's library can
+  stall when the game closes (also without the overlay); 10 s after the window is destroyed `Overlay::OnWindowDestroyed`
+  ends the process if the window is still gone and nothing was presented for 8 s.
   At process exit other threads are already gone, and unhooking or releasing D3D12 from the detach callback could
   wait on them forever, leaving the game process running after Alt+F4.
 - **Cursor:** while the menu is closed, `ImGuiConfigFlags_NoMouseCursorChange` is set, so ImGui doesn't answer

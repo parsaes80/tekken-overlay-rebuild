@@ -13,6 +13,7 @@
 -Ithird_party/minhook/include
 -Ithird_party/yaml-cpp/include
 -Ithird_party/loguru
+-Ithird_party/fidelityfx
 -D_LIBCPP_HARDENING_MODE_DEFAULT=_LIBCPP_HARDENING_MODE_NONE
 -D_LIBCPP_ABI_VERSION=1
 -D_LIBCPP_ABI_NAMESPACE=__1

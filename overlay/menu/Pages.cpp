@@ -42,6 +42,11 @@ void DrawMiscPage(const Pages& pages)
     BeginGroupPanel("Console", "Adds default UE console to Tekken.\nKey to open the console: ~");
     pages.console->DrawSettings();
     EndGroupPanel();
+    if (pages.drawDiagnostics) {
+        BeginGroupPanel("Diagnostics", "Shown while a file named fps-diag is in the TekkenOverlay folder.");
+        pages.drawDiagnostics();
+        EndGroupPanel();
+    }
 }
 
 } // namespace overlay

@@ -121,6 +121,7 @@ void* GetWorld();
 UObject* GetPlayerController(int index = 0);
 bool IsGamePaused();
 void ExecuteConsoleCommand(const std::wstring& command);
+int GetConsoleInt(const std::wstring& variable);
 UObject* SpawnObject(UClass* cls, UObject* outer);
 void SetVisibility(UObject* sceneComponent, bool visible, bool propagate);
 void SetHiddenInGame(UObject* sceneComponent, bool hidden, bool propagate);

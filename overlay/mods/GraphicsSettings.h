@@ -8,6 +8,7 @@
 #include "game/GameThread.h"
 #include "game/Unreal.h"
 #include "menu/Widgets.h"
+#include "mods/Fsr4.h"
 #include "mods/HudHider.h"
 #include "mods/Mod.h"
 
@@ -15,7 +16,7 @@ namespace overlay {
 
 class GraphicsSettings : public Mod {
 public:
-    GraphicsSettings(GameThread& gameThread, Gameplay& gameplay);
+    GraphicsSettings(GameThread& gameThread, Gameplay& gameplay, Fsr4& fsr4);
     const char* SettingsKey() const override { return "Tekken8Overlay::BusinessLayer::DisplaySettings"; }
     void Load(const YAML::Node& section) override;
     void Save(YAML::Node section) const override;
@@ -29,6 +30,8 @@ private:
         m_reflectionMethodMenu, m_aaMethodMenu;
     std::string m_consoleConfigInput;
     void ApplyAll();
+    void ApplyAntiAliasing();
+    void SelectAntiAliasing(); // shows the loaded choice in the menu
     void ApplyConsoleConfig();
     void SetPostProcessingVolumesEnabled(bool enabled);
     void SetCharacterLightsHidden(bool hidden);
@@ -40,7 +43,9 @@ private:
     int m_reflectionQuality = 0;
     int m_globalIlluminationMethod = 2;
     int m_reflectionMethod = 2;
-    int m_aaMethod = 2;
+    int m_aaMethod = 2;         // r.AntiAliasingMethod
+    bool m_gameDefaultAA = true; // leave the game's choice alone
+    Fsr4& m_fsr4;
     unreal::FLinearColor m_lightColor;
     std::string m_consoleConfig;
     bool m_disablePostProcessingVolumes = false;

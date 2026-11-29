@@ -244,6 +244,17 @@ void ExecuteConsoleCommand(const std::wstring& command)
     CallFunction(nullptr, ref, &params);
 }
 
+int GetConsoleInt(const std::wstring& variable)
+{
+    struct {
+        FString VariableName;
+        int32_t ReturnValue;
+    } params { FString(variable), 0 };
+    static FunctionRef ref { "KismetSystemLibrary", "GetConsoleVariableIntValue" };
+    CallFunction(nullptr, ref, &params);
+    return params.ReturnValue;
+}
+
 UObject* SpawnObject(UClass* cls, UObject* outer)
 {
     struct {

@@ -60,6 +60,8 @@ Overlay::Overlay(HMODULE module)
                                             reinterpret_cast<void*>(m_addresses.FightStart.Value),
                                             reinterpret_cast<void*>(m_addresses.Players.Value));
 
+    m_fsrUpscaler = std::make_shared<FsrUpscaler>(); // before the game creates its FSR 2 contexts
+
     Diagnostics::LogHookBytes("Tekken8Tick (hooked)", reinterpret_cast<void*>(m_addresses.TekkenTick.Value));
 
     // 0x18003a3c0: start drawing once past the "Boot" level or when the stage-select movie player exists.
@@ -84,7 +86,9 @@ Overlay::~Overlay()
     if (m_d3d12)
         m_d3d12->Remove();
     m_windowHook.reset();
+    m_gpuProfiler.reset();
     m_mods.clear();
+    m_fsrUpscaler.reset();
     m_gameplay.reset();
     m_gameThread.reset();
 }
@@ -118,7 +122,8 @@ void Overlay::CreateMods()
     m_settings = std::make_shared<SettingsFile>(Paths::Settings());
 
     m_menuFont = std::make_shared<MenuFont>();
-    auto graphics = std::make_shared<GraphicsSettings>(*m_gameThread, *m_gameplay);
+    auto fsr4 = std::make_shared<Fsr4>(*m_gameThread, *m_gameplay, m_fsrUpscaler);
+    auto graphics = std::make_shared<GraphicsSettings>(*m_gameThread, *m_gameplay, *fsr4);
     auto fps = std::make_shared<FpsUnlocker>(*m_gameplay, reinterpret_cast<float**>(m_addresses.FPSVariable.Value));
     auto performance = std::make_shared<PerformanceTweaks>(*m_gameThread, *m_gameplay,
                                                            reinterpret_cast<void*>(m_addresses.StaticLoadObject.Value));
@@ -136,13 +141,18 @@ void Overlay::CreateMods()
         reinterpret_cast<void*>(m_addresses.PerformAnimationProcessing.Value));
     m_watermark = std::make_shared<Watermark>(*graphics);
 
-    m_mods = { m_menuFont, fps, performance, flags, fov, networkLag, console, interpolation, graphics, m_watermark };
+    m_mods = { m_menuFont, fps, performance, flags, fov, networkLag, console, interpolation, fsr4, graphics, m_watermark };
     for (auto& mod : m_mods)
         mod->Load(m_settings->Section(mod->SettingsKey()));
 
     // The original has exactly two pages (CreateMods lambda_5 / lambda_6).
     Pages pages { fps.get(), interpolation.get(), fov.get(), m_menuFont.get(), graphics.get(),
                         performance.get(), flags.get(), networkLag.get(), console.get() };
+    if (Diagnostics::IsEnabled()) {
+        m_gpuProfiler = std::make_shared<GpuProfiler>();
+        m_d3d12->BeforePresent.Connect([this] { m_gpuProfiler->OnPresent(m_d3d12->Device(), m_d3d12->Queue()); });
+        pages.drawDiagnostics = [this] { DrawDiagnostics(); };
+    }
     m_menu->AddSection("Display Settings", [pages] { DrawDisplaySettingsPage(pages); });
     m_menu->AddSection("Misc", [pages] { DrawMiscPage(pages); });
     m_menu->Save.Connect([this] { SaveAllSettings(); });
@@ -152,6 +162,8 @@ void Overlay::CreateMods()
     m_windowHook->Message.Connect([this](HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         if (GetAsyncKeyState(VK_F1) & 1) // 0x18003e730: menu toggle
             m_menu->Toggle();
+        if (msg == WM_DESTROY)
+            OnWindowDestroyed(hwnd);
         ImGui_ImplWin32_WndProcHandler(hwnd, msg, wParam, lParam);
     });
     m_windowHook->Install();
@@ -159,6 +171,36 @@ void Overlay::CreateMods()
     m_d3d12->Render.Connect([this] { RenderFrame(); });
     m_d3d12->BeforePresent.Connect([fps] { fps->PaceFrame(); }); // rebuild-only frame limiter
     LOG_F(INFO, "Overlay initialized. Press F1 to open the menu.");
+}
+
+void Overlay::DrawDiagnostics()
+{
+    if (ImGui::Button("Profile GPU")) {
+        m_gameThread->ExecuteConsoleCommand(L"r.ParallelCmdListInheritBreadcrumbs 1"); // names work recorded on worker threads
+        m_gpuProfiler->Start(m_fsrUpscaler->Status());
+    }
+    ImGui::TextUnformatted(m_gpuProfiler->Status().c_str());
+}
+
+// Steam's library sometimes never returns when the game shuts down; end the process if the window is gone and it is stuck.
+void Overlay::OnWindowDestroyed(HWND window)
+{
+    LOG_F(INFO, "Game window destroyed");
+    struct Watch {
+        HWND Window;
+        std::shared_ptr<D3D12Hook> D3D12;
+    };
+    const auto wait = [](void* parameter) -> DWORD {
+        const std::unique_ptr<Watch> watch(static_cast<Watch*>(parameter));
+        Sleep(10000);
+        if (!IsWindow(watch->Window) && GetTickCount64() - watch->D3D12->LastPresent() > 8000) {
+            LOG_F(WARNING, "The game is stuck while closing; ending the process");
+            loguru::flush();
+            TerminateProcess(GetCurrentProcess(), 0);
+        }
+        return 0;
+    };
+    CloseHandle(CreateThread(nullptr, 0, wait, new Watch { window, m_d3d12 }, 0, nullptr));
 }
 
 // 0x18003e7e0

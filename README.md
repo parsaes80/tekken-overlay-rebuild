@@ -35,6 +35,16 @@ and follow [Installing](#installing). There is no injector to run: the mod loads
 
 Tested on Windows and on Linux with Proton.
 
+### FSR 4
+
+1. Download `amd_fidelityfx_upscaler_dx12.dll` from AMD's
+   [FSR SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/main/Kits/FidelityFX/signedbin) and put it in
+   the `TekkenOverlay` folder. It is AMD's closed-source file and is not part of this project.
+2. Press **F1** and set **Anti Aliasing Method** to **FSR 4**. The line below shows the version that is running.
+
+GPUs without FSR 4 get the newest FSR they support. If anything fails, the game's own FSR 2 is used.
+
+
 ## Why
 
 - **Learning resource.** It shows how a real-world game overlay for an Unreal Engine 5 game works end to
@@ -60,6 +70,8 @@ Tested on Windows and on Linux with Proton.
   and camera cuts are not blended.
 
 **Graphics**
+- **FSR 4** *(new in this rebuild, experimental)*: runs AMD FSR 4 in place of the game's FSR 2, at native resolution or
+  upscaled, as an anti-aliasing method. See [FSR 4](#fsr-4).
 - Global illumination and reflection quality and method (e.g. Lumen, SSGI, SSR), anti-aliasing method
   (TAA, TSR, FXAA, MSAA or off), disable upscaling.
 - Lighting: disable baked lighting, character lights or other lights; custom character light colour.
@@ -143,7 +155,7 @@ The build stops with an error if a submodule is not at its pinned commit; run
 ## Differences from the original
 
 - **Loads without an injector,** through the `dwmapi.dll` proxy.
-- **Added:** the precise frame limiter and Hide All HUD Elements.
+- **Added:** the precise frame limiter, Hide All HUD Elements, FSR 4 and a "Game default" anti-aliasing choice.
 - **Improved:**
   - Interpolation uses one timing value per frame, taken from the gameplay clock, for the camera, fighters and
     bones, and restarts after teleports and camera cuts.
@@ -166,7 +178,7 @@ The build stops with an error if a submodule is not at its pinned commit; run
 | `tests/` | unit tests, UI preview renderer, DLL loader for Wine |
 | `tools/` | signature checker, proxy generator, reverse-engineering helper scripts |
 | `docs/` | reverse-engineering notes, decompiled pseudocode, screenshots |
-| `third_party/` | Dear ImGui, MinHook, yaml-cpp, loguru (submodules) |
+| `third_party/` | Dear ImGui, MinHook, yaml-cpp, loguru (submodules), AMD FSR headers |
 
 **Start reading the notes at [`docs/README.md`](docs/README.md).** It indexes the rest:
 [`codebase.md`](docs/codebase.md) (code tour), [`runtime-behaviour.md`](docs/runtime-behaviour.md) (60 Hz
@@ -184,6 +196,8 @@ The same libraries the original links statically, each under its own license:
 | [MinHook](https://github.com/TsudaKageyu/minhook) | `8af6b4a` | BSD-2-Clause |
 | [yaml-cpp](https://github.com/jbeder/yaml-cpp) | 0.8.0 | MIT |
 | [loguru](https://github.com/emilk/loguru) | v2.2.0 | Public domain |
+
+Only in this rebuild: the API headers of AMD's [FSR SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) v2.4.0 (MIT).
 
 ## License
 

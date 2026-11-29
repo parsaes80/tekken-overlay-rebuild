@@ -15,6 +15,8 @@
 #include "mods/Mod.h"
 #include "mods/Watermark.h"
 #include "render/D3D12Hook.h"
+#include "render/FsrUpscaler.h"
+#include "render/GpuProfiler.h"
 #include "render/WindowHook.h"
 
 namespace overlay {
@@ -30,11 +32,15 @@ private:
     void OnD3D12Uninitialized();
     void RenderFrame();
     void SaveAllSettings();
+    void OnWindowDestroyed(HWND window);
+    void DrawDiagnostics();
 
     GameAddresses m_addresses;
     std::shared_ptr<SettingsFile> m_settings;
     std::shared_ptr<GameThread> m_gameThread;
     std::shared_ptr<Gameplay> m_gameplay;
+    std::shared_ptr<FsrUpscaler> m_fsrUpscaler;
+    std::shared_ptr<GpuProfiler> m_gpuProfiler;
     std::shared_ptr<D3D12Hook> m_d3d12;
     std::shared_ptr<WindowHook> m_windowHook;
     std::shared_ptr<Menu> m_menu;

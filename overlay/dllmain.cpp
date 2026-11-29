@@ -9,7 +9,8 @@
 #include "core/Paths.h"
 #include "Overlay.h"
 
-static std::shared_ptr<overlay::Overlay> g_overlay;
+// A reference, so no static destructor tears the overlay down at process exit.
+static std::shared_ptr<overlay::Overlay>& g_overlay = *new std::shared_ptr<overlay::Overlay>;
 
 static DWORD WINAPI InitThread(LPVOID module)
 {

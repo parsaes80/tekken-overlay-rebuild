@@ -36,6 +36,7 @@ const overlay_sources = [_][]const u8{
     "mods/Console.cpp",
     "mods/FovChanger.cpp",
     "mods/FpsUnlocker.cpp",
+    "mods/Fsr4.cpp",
     "mods/GraphicsSettings.cpp",
     "mods/HudHider.cpp",
     "mods/Interpolation.cpp",
@@ -46,6 +47,8 @@ const overlay_sources = [_][]const u8{
     "mods/Watermark.cpp",
     "Overlay.cpp",
     "render/D3D12Hook.cpp",
+    "render/FsrUpscaler.cpp",
+    "render/GpuProfiler.cpp",
     "render/WindowHook.cpp",
 };
 
@@ -82,7 +85,7 @@ const Context = struct {
     fn addThirdPartyIncludes(ctx: Context, m: *std.Build.Module) void {
         for ([_][]const u8{
             "third_party/imgui",          "third_party/imgui/backends", "third_party/minhook/include",
-            "third_party/yaml-cpp/include", "third_party/loguru",
+            "third_party/yaml-cpp/include", "third_party/loguru", "third_party/fidelityfx",
         }) |dir| m.addSystemIncludePath(ctx.b.path(dir));
         m.addCMacro("YAML_CPP_STATIC_DEFINE", "1");
         m.addCMacro("LOGURU_WITH_STREAMS", "1");
@@ -197,7 +200,7 @@ pub fn build(b: *std.Build) void {
     // ---- tests: zig build test ----------------------------------------------------------------
     const test_step = b.step("test", "Build and run the scanner, math, frame pacer and proxy tests (via Wine off Windows)");
     const host_is_windows = b.graph.host.result.os.tag == .windows;
-    for ([_][]const u8{ "scanner_test", "transform_math_test", "frame_pacer_test", "interpolation_test", "show_flags_test" }) |name| {
+    for ([_][]const u8{ "scanner_test", "transform_math_test", "frame_pacer_test", "interpolation_test", "show_flags_test", "fsr_upscaler_test", "gpu_profiler_test" }) |name| {
         const m = ctx.module();
         m.addCSourceFiles(.{ .root = b.path("tests"), .files = &.{b.fmt("{s}.cpp", .{name})}, .flags = &project_cxx_flags });
         m.addIncludePath(b.path("overlay"));

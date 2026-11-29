@@ -29,6 +29,11 @@ std::wstring PatternsCache()
     return g_directory + L"\\PatternsCache.yaml";
 }
 
+std::wstring FsrDll()
+{
+    return g_directory + L"\\amd_fidelityfx_upscaler_dx12.dll";
+}
+
 std::wstring Font()
 {
     return g_directory + L"\\ui.ttf";

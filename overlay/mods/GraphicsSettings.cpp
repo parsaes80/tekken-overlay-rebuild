@@ -56,19 +56,26 @@ std::vector<DropDownMenu::Option> ReflectionOptions()
 
 std::vector<DropDownMenu::Option> AntiAliasingOptions()
 {
-    return { { "Off", "Disable Anti-aliasing." },
+    return { { "Game default", "Leaves the game's own choice alone." },
+             { "Off", "Disable Anti-aliasing." },
              { "FXAA", "Fast Approximate Anti-Aliasing." },
              { "TAA", "Temporal Anti-Aliasing." },
              { "MSAA", "Multisample Anti-Aliasing. Only available on the desktop forward renderer." },
-             { "TSR", "Temporal Super-Resolution." } };
+             { "TSR", "Temporal Super-Resolution." },
+             { "FSR 4", "AMD FSR 4 in place of the game's FSR 2. Needs amd_fidelityfx_upscaler_dx12.dll from AMD's FSR SDK in "
+                        "the TekkenOverlay folder; GPUs without FSR 4 get the newest FSR they support." } };
 }
 
-GraphicsSettings::GraphicsSettings(GameThread& gameThread, Gameplay& gameplay)
+// Entries of the Anti Aliasing Method menu; 1..5 are r.AntiAliasingMethod 0..4.
+constexpr int GameDefaultAA = 0, FirstMethodAA = 1, Fsr4AA = 6;
+
+GraphicsSettings::GraphicsSettings(GameThread& gameThread, Gameplay& gameplay, Fsr4& fsr4)
     : m_giQualityMenu("##GlobalIlluminationQuality", QualityOptions(), 0, DropDownWidth),
       m_reflectionQualityMenu("##ReflectionQuality", QualityOptions(), 0, DropDownWidth),
       m_giMethodMenu("##GlobalIlluminationMethod", GlobalIlluminationOptions(), 2, DropDownWidth),
       m_reflectionMethodMenu("##ReflectionMethod", ReflectionOptions(), 2, DropDownWidth),
-      m_aaMethodMenu("##AntiAliasingMethod", AntiAliasingOptions(), 2, DropDownWidth), m_gameThread(gameThread), m_hudHider(gameplay)
+      m_aaMethodMenu("##AntiAliasingMethod", AntiAliasingOptions(), GameDefaultAA, DropDownWidth), m_gameThread(gameThread),
+      m_fsr4(fsr4), m_hudHider(gameplay)
 {
     // Most of these reset when a map loads, so everything is re-applied at fight start.
     gameplay.FightStart.Connect([this] { ApplyAll(); });
@@ -81,6 +88,7 @@ void GraphicsSettings::Load(const YAML::Node& section)
     m_globalIlluminationMethod = Get(section, "WantedGlobalIlluminationMethod", 2);
     m_reflectionMethod = Get(section, "WantedReflectionMethod", 2);
     m_aaMethod = Get(section, "WantedAAMethod", 2);
+    m_gameDefaultAA = Get(section, "UseGameAA", !(section && section["WantedAAMethod"])); // older files chose a method
     if (YAML::Node color = section ? section["WantedLightColor"] : YAML::Node())
         m_lightColor = { Get(color, "R", 1.0f), Get(color, "G", 1.0f), Get(color, "B", 1.0f), Get(color, "A", 1.0f) };
     m_consoleConfig = Get(section, "LastAppliedConfig", std::string());
@@ -98,7 +106,7 @@ void GraphicsSettings::Load(const YAML::Node& section)
     m_reflectionQualityMenu.SetSelected(m_reflectionQuality);
     m_giMethodMenu.SetSelected(m_globalIlluminationMethod);
     m_reflectionMethodMenu.SetSelected(m_reflectionMethod);
-    m_aaMethodMenu.SetSelected(m_aaMethod);
+    SelectAntiAliasing();
 }
 
 void GraphicsSettings::Save(YAML::Node section) const
@@ -108,6 +116,7 @@ void GraphicsSettings::Save(YAML::Node section) const
     section["WantedGlobalIlluminationMethod"] = m_globalIlluminationMethod;
     section["WantedReflectionMethod"] = m_reflectionMethod;
     section["WantedAAMethod"] = m_aaMethod;
+    section["UseGameAA"] = m_gameDefaultAA;
     section["WantedLightColor"]["R"] = m_lightColor.R;
     section["WantedLightColor"]["G"] = m_lightColor.G;
     section["WantedLightColor"]["B"] = m_lightColor.B;
@@ -123,11 +132,23 @@ void GraphicsSettings::Save(YAML::Node section) const
     section["ShouldDisableHUD"] = m_hideHud;
 }
 
+void GraphicsSettings::SelectAntiAliasing()
+{
+    m_aaMethodMenu.SetSelected(m_fsr4.Enabled() ? Fsr4AA : m_gameDefaultAA ? GameDefaultAA : FirstMethodAA + m_aaMethod);
+}
+
+void GraphicsSettings::ApplyAntiAliasing()
+{
+    if (!m_gameDefaultAA)
+        m_gameThread.ExecuteConsoleCommand(L"r.AntiAliasingMethod =" + std::to_wstring(m_aaMethod));
+    m_fsr4.Apply();
+}
+
 void GraphicsSettings::ApplyAll()
 {
     m_gameThread.ExecuteConsoleCommand(L"sg.GlobalIlluminationQuality =" + std::to_wstring(m_globalIlluminationQuality));
     m_gameThread.ExecuteConsoleCommand(L"sg.ReflectionQuality =" + std::to_wstring(m_reflectionQuality));
-    m_gameThread.ExecuteConsoleCommand(L"r.AntiAliasingMethod =" + std::to_wstring(m_aaMethod));
+    ApplyAntiAliasing();
 
     // Volumes may override the method; clear their override bits first (lambda_4 / lambda_5).
     const int giMethod = m_globalIlluminationMethod, reflectionMethod = m_reflectionMethod;
@@ -262,9 +283,17 @@ void GraphicsSettings::DrawSettings()
 
     ImGui::Text("Anti Aliasing Method");
     if (m_aaMethodMenu.Draw()) {
-        m_aaMethod = m_aaMethodMenu.Selected();
-        m_gameThread.ExecuteConsoleCommand(L"r.AntiAliasingMethod =" + std::to_wstring(m_aaMethod));
+        const int choice = m_aaMethodMenu.Selected();
+        m_gameDefaultAA = choice == GameDefaultAA;
+        if (choice == Fsr4AA)
+            m_aaMethod = 2; // the game only runs an upscaler with TAA or TSR
+        else if (choice != GameDefaultAA)
+            m_aaMethod = choice - FirstMethodAA;
+        m_fsr4.SetEnabled(choice == Fsr4AA);
+        ApplyAntiAliasing();
     }
+    if (m_fsr4.Enabled())
+        m_fsr4.DrawSettings();
 
     if (ImGui::Checkbox("Disable Upscaling", &m_disableUpscaling))
         m_gameThread.ExecuteConsoleCommand(m_disableUpscaling ? L"r.Upscale.Quality =0" : L"r.Upscale.Quality =1");

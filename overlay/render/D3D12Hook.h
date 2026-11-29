@@ -31,6 +31,8 @@ public:
     void SubmitImGuiDrawData();
 
     ID3D12Device* Device() const { return m_device; }
+    ID3D12CommandQueue* Queue() const { return m_queue; }
+    uint64_t LastPresent() const { return m_lastPresent; } // GetTickCount64()
     ID3D12DescriptorHeap* SrvHeap() const { return m_srvHeap; }
     HWND Window() const { return m_desc.OutputWindow; }
     UINT BufferCount() const { return m_desc.BufferCount; }
@@ -66,6 +68,7 @@ private:
     std::vector<FrameContext> m_frames;
     std::vector<UINT64> m_frameFenceValues;
 
+    std::atomic<uint64_t> m_lastPresent { 0 };
     std::atomic<bool> m_initialized { false };
     std::atomic<bool> m_uninitializeRequested { false };
     std::atomic<bool> m_uninitialized { false };
