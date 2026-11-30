@@ -49,6 +49,9 @@ GameAddresses ResolveGameAddresses()
                             "24 ?? 45 33 ??");
     a.GameModeTick = Function("AGameModeBase::Tick", "48 89 5C 24 10 57 48 83 EC 20 48 8B F9 E8 ?? ?? ?? ?? 48 8B 87");
     a.TekkenTick = Function("Tekken8Tick", "48 8B 0D ?? ?? ?? ?? 48 85 C9 74 0A 48 8B 01 0F 28 C8");
+    a.RunMatchmakingState = Function("RunMatchmakingState",
+                                     "48 89 5C 24 20 55 57 41 57 48 83 EC 20 48 8B F9 49 8B E9 48 8B 09 41 8B D8 4C 8B FA 4C 8B "
+                                     "D1 48 8B 41 08 80 78 19 00");
     a.StaticLoadObject = Function("StaticLoadObject",
                                   "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 A8 FE FF FF 48 81 EC 58 02 00 00 48 "
                                   "8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 48");

@@ -33,6 +33,10 @@ uintptr_t FindUniquePattern(const ModuleRange& module, const std::string& patter
 // Read-guard for game memory (the original uses IsBadReadPtr).
 bool IsReadable(const void* address, size_t size);
 
+// A class's vtable, found by its C++ type name (".?AVName@@"), which is stored in the exe. Null if there is none.
+void** FindVTable(const char* typeName);
+bool PatchSlot(void** slot, void* function); // replaces one vtable entry
+
 template <typename T>
 std::optional<T> SafeRead(uintptr_t address)
 {

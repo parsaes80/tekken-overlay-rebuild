@@ -61,6 +61,8 @@ Overlay::Overlay(HMODULE module)
                                             reinterpret_cast<void*>(m_addresses.Players.Value));
 
     m_gameplay->Frame.Connect([this](double) { m_gameThread->RunTasksIfPaused(); });
+    if (Diagnostics::IsEnabled())
+        m_netDiagnostics = std::make_shared<NetDiagnostics>(*m_gameplay);
 
     m_fsrUpscaler = std::make_shared<FsrUpscaler>(); // before the game creates its FSR 2 contexts
 
@@ -89,6 +91,7 @@ Overlay::~Overlay()
         m_d3d12->Remove();
     m_windowHook.reset();
     m_gpuProfiler.reset();
+    m_netDiagnostics.reset();
     m_mods.clear();
     m_fsrUpscaler.reset();
     m_gameplay.reset();
@@ -143,13 +146,15 @@ void Overlay::CreateMods()
         reinterpret_cast<void*>(m_addresses.PerformAnimationProcessing.Value));
     m_watermark = std::make_shared<Watermark>(*graphics);
 
-    m_mods = { m_menuFont, fps, performance, flags, fov, networkLag, console, interpolation, upscaling, graphics, m_watermark };
+    auto matchmaking = std::make_shared<MatchmakingRecovery>(reinterpret_cast<void*>(m_addresses.RunMatchmakingState.Value));
+
+    m_mods = { matchmaking, m_menuFont, fps, performance, flags, fov, networkLag, console, interpolation, upscaling, graphics, m_watermark };
     for (auto& mod : m_mods)
         mod->Load(m_settings->Section(mod->SettingsKey()));
 
     // The original has exactly two pages (CreateMods lambda_5 / lambda_6).
     Pages pages { fps.get(), interpolation.get(), fov.get(), m_menuFont.get(), graphics.get(),
-                        performance.get(), flags.get(), networkLag.get(), console.get() };
+                        performance.get(), flags.get(), networkLag.get(), console.get(), matchmaking.get() };
     if (Diagnostics::IsEnabled()) {
         m_gpuProfiler = std::make_shared<GpuProfiler>();
         m_d3d12->BeforePresent.Connect([this] { m_gpuProfiler->OnPresent(m_d3d12->Device(), m_d3d12->Queue()); });

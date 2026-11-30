@@ -39,6 +39,9 @@ void DrawMiscPage(const Pages& pages)
                     "bar connections(0-100 ping)\nto better match input lag on PS5.");
     pages.networkLag->DrawSettings();
     EndGroupPanel();
+    BeginGroupPanel("Online Matchmaking");
+    pages.matchmaking->DrawSettings();
+    EndGroupPanel();
     BeginGroupPanel("Console", "Adds default UE console to Tekken.\nKey to open the console: ~");
     pages.console->DrawSettings();
     EndGroupPanel();

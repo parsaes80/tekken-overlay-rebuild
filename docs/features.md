@@ -388,6 +388,17 @@ DebugModule::EnableLumenCheckboxChecked (`FUN_1800162e0`), not to DisplaySetting
   also colors the water: one light has one color, and the mod adds no lights.
 - The aspect ratio only has an effect on a constrained camera (or with Preserve Y FOV), so the mod sets the constrain bit.
 
+### Online matchmaking (rebuild-only, `mods/MatchmakingRecovery`)
+- A fiber runs a state machine once per gameplay step: `run(machine, result, state, task)`. States 0 idle, 1-3 searching, 4
+  matched, 5 connecting (20 s limit), 6 syncing (14 s limit), 7 confirm, 8 and 9 going to the match, 10 tearing a session down.
+  State objects are `{destroy, enter, update, event}`; `enter` runs on the first step after a change.
+- Starting a search does nothing unless the state is 0; cancelling in state 5 or later only sets a flag.
+- State 10 has no limit. `enter` clears `Done` (+8) and destroys the session; event 10 sets it; `update` then goes to state 3. If
+  the event comes before `enter`, or to the previous state, it is lost and the game waits forever ("Connecting to opponent").
+  The recovery sets `Done` at once when it came too early, else after 8 s. In a 50-minute session (2026-11-29), 13 connection
+  attempts failed in state 5: the 6 that ran into the 20 s limit tore down normally, and in all 7 that ended sooner (5-6 s, on an
+  event) `Done` was already set before `enter`; each was recovered. Every tear-down took 22-54 ms.
+
 ## 8. PerformanceStages (+ PerformanceStagesGateway) **[C]**
 Settings `TekkenOverlayCommon::BusinessLayer::PerformanceStages` (all six default false).
 UI header "Performance Tweaks". The UI shows only three of the six options: Simplified Stages, Replace All

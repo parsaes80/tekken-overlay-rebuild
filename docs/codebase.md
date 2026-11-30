@@ -168,6 +168,11 @@ Every `Hook<Sig, Id>` instantiation owns one static trampoline, so each Sig+Id p
 - **DLSS:** offered instead of FSR where `DLSSLibrary::IsDLSSSupported` says so (asked once, in `Upscaling::Load`).
   `SetDLSSMode` sets `r.ScreenPercentage` and `r.NGX.DLSS.Enable`, with code priority; variables are set from the console only
   when they differ, because console priority outranks the game's options. Not tested on an Nvidia card.
+- **Online matchmaking log** (`game/NetDiagnostics`, only with `fps-diag`): replaces two entries in the vtable of Diarkis's
+  `DelegateLogger` (the netcode's logger, found by type name) to copy its messages, polls the matchmaking scene, manager
+  and sequence for small integers that change, and samples where the game's tasks wait (`[net] task place N = RVAs`). The stub
+  on the wait function leaves no stack frame, because the game cancels tasks by throwing through it. Lines start with `[net]`. Public addresses, keys and session IDs are left out.
+  The game's scenes are fibers resumed by the tick `Gameplay` hooks: once per frame unmodified, 60 times a second with the mod.
 - **Anti-aliasing:** "Game default" sends no `r.AntiAliasingMethod`; the original always forces one (TAA by default).
 - **Process exit:** `DllMain` tears the overlay down only on `FreeLibrary` (injector eject, `lpReserved` null), and
   `g_overlay` is a reference so the C++ runtime has no static object to destroy at exit. Separately, Steam's library can

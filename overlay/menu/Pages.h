@@ -8,6 +8,7 @@
 #include "mods/FpsUnlocker.h"
 #include "mods/GraphicsSettings.h"
 #include "mods/Interpolation.h"
+#include "mods/MatchmakingRecovery.h"
 #include "mods/MenuFont.h"
 #include "mods/NetworkLag.h"
 #include "mods/PerformanceTweaks.h"
@@ -25,6 +26,7 @@ struct Pages {
     ShowFlags* showFlags;
     NetworkLag* networkLag;
     Console* console;
+    MatchmakingRecovery* matchmaking;
     std::function<void()> drawDiagnostics; // empty unless diagnostics are on
 };
 

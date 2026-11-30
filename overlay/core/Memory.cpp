@@ -2,6 +2,7 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -236,6 +237,56 @@ std::optional<uintptr_t> FollowPointerChain(uintptr_t base, const std::vector<in
         address = *next;
     }
     return offsets.empty() ? address : address + offsets.back();
+}
+
+void** FindVTable(const char* typeName)
+{
+    const ModuleRange game = GetMainModule();
+    auto* base = reinterpret_cast<const uint8_t*>(game.Base);
+    const size_t length = std::strlen(typeName) + 1;
+    auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+    auto* sections = IMAGE_FIRST_SECTION(nt);
+    const auto forEachData = [&](auto visit) -> const uint8_t* {
+        for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
+            if (sections[i].Characteristics & IMAGE_SCN_MEM_EXECUTE)
+                continue;
+            const uint8_t* begin = base + sections[i].VirtualAddress;
+            if (!IsReadable(begin, sections[i].Misc.VirtualSize))
+                continue;
+            for (const uint8_t* p = begin; p + 64 < begin + sections[i].Misc.VirtualSize; p += 4)
+                if (visit(p))
+                    return p;
+        }
+        return nullptr;
+    };
+    const uint8_t* locator = nullptr;
+    forEachData([&](const uint8_t* name) { // the name can also occur elsewhere, so try every match
+        if (*name != '.' || std::memcmp(name, typeName, length) != 0)
+            return false;
+        const auto typeRva = static_cast<uint32_t>(name - 0x10 - base);
+        locator = forEachData([&](const uint8_t* p) {
+            auto* v = reinterpret_cast<const uint32_t*>(p);
+            return v[0] == 1 && v[3] == typeRva && v[5] == static_cast<uint32_t>(p - base);
+        });
+        return locator != nullptr;
+    });
+    if (!locator)
+        return nullptr;
+    const uint8_t* slot = forEachData([&](const uint8_t* p) {
+        return reinterpret_cast<uintptr_t>(p) % 8 == 0 && *reinterpret_cast<const uint64_t*>(p) == reinterpret_cast<uint64_t>(locator);
+    });
+    return slot ? reinterpret_cast<void**>(const_cast<uint8_t*>(slot + 8)) : nullptr;
+}
+
+bool PatchSlot(void** slot, void* function)
+{
+    DWORD old;
+    if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &old))
+        return false;
+    *slot = function;
+    VirtualProtect(slot, sizeof(void*), old, &old);
+    return true;
 }
 
 } // namespace overlay

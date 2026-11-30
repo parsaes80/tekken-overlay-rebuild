@@ -94,6 +94,8 @@ If anything fails, the game's own FSR 2 is used.
 
 **Misc**
 - **Network lag:** lock input delay to a fixed number of frames.
+- **Recover stuck matchmaking** *(new in this rebuild)*: searches again when the game hangs on "Connecting to opponent"
+  after a failed connection.
 - **Console:** brings back Unreal Engine's `~` console.
 - **Hide All HUD Elements** *(new in this rebuild)*: hides the fight HUD (health bars, timer, round counter,
   names, gauges), the ROUND / FIGHT / KO banners, button prompts, and practice and replay overlays. It only acts
