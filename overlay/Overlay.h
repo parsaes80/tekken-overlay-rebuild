@@ -12,6 +12,7 @@
 #include "game/GameThread.h"
 #include "game/NetDiagnostics.h"
 #include "menu/Menu.h"
+#include "mods/MatchmakingRecovery.h"
 #include "mods/MenuFont.h"
 #include "mods/Mod.h"
 #include "mods/Watermark.h"
@@ -42,6 +43,7 @@ private:
     std::shared_ptr<Gameplay> m_gameplay;
     std::shared_ptr<FsrUpscaler> m_fsrUpscaler;
     std::shared_ptr<NetDiagnostics> m_netDiagnostics; // not created; see Overlay.cpp
+    std::shared_ptr<MatchmakingRecovery> m_matchmakingRecovery;
     std::shared_ptr<GpuProfiler> m_gpuProfiler;
     std::shared_ptr<D3D12Hook> m_d3d12;
     std::shared_ptr<WindowHook> m_windowHook;

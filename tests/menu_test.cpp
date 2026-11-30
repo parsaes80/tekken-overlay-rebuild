@@ -123,8 +123,7 @@ int main()
     NetworkLag lag(nullptr);
     Console console(gameThread);
     Interpolation interpolation(gameThread, gameplay, nullptr, nullptr, nullptr);
-    MatchmakingRecovery matchmaking(nullptr);
-    Pages pages { &fps, &interpolation, &fov, &font, &graphics, &performance, &flags, &lag, &console, &matchmaking };
+    Pages pages { &fps, &interpolation, &fov, &font, &graphics, &performance, &flags, &lag, &console };
 
     for (float x : { 30.0f, 60.0f, 120.0f, 250.0f }) {
         Check(FindDuplicates([&] { DrawDisplaySettingsPage(pages); }, x).empty(), "no duplicate IDs on Display Settings");

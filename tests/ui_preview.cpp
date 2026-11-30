@@ -116,8 +116,7 @@ int main(int argc, char** argv)
     std::vector<std::shared_ptr<overlay::Mod>> mods { upscaling, display, fps, font, perf, flags, fov, lag, console, interp, credits };
     for (auto& mod : mods) mod->Load(settings.Section(mod->SettingsKey()));
 
-    auto matchmaking = std::make_shared<MatchmakingRecovery>(nullptr);
-    Pages pages { fps.get(), interp.get(), fov.get(), font.get(), display.get(), perf.get(), flags.get(), lag.get(), console.get(), matchmaking.get() };
+    Pages pages { fps.get(), interp.get(), fov.get(), font.get(), display.get(), perf.get(), flags.get(), lag.get(), console.get() };
     overlay::Menu window;
     window.AddSection("Display Settings", [pages] { DrawDisplaySettingsPage(pages); });
     window.AddSection("Misc", [pages] { DrawMiscPage(pages); });

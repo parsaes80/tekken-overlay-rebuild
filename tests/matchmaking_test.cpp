@@ -127,14 +127,6 @@ int main()
     }
     {
         MatchmakingRecovery recovery(nullptr);
-        recovery.Load(YAML::Load("{Enabled: false}"));
-        Game game;
-        game.State = 10;
-        play(recovery, game, milliseconds(0), seconds(30), nothing);
-        Check(game.State == 10, "does nothing when turned off");
-    }
-    {
-        MatchmakingRecovery recovery(nullptr);
         Game game;
         game.TearDown.VTable = OtherVTable; // the game was updated
         game.State = 10;

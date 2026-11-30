@@ -1,15 +1,10 @@
 #include "mods/MatchmakingRecovery.h"
 
-#include <imgui.h>
-
 #include <cstddef>
 #include <cstring>
 
 #include "core/Hook.h"
 #include "core/Log.h"
-#include "core/Memory.h"
-#include "core/SettingsFile.h"
-#include "menu/Widgets.h"
 
 namespace overlay {
 
@@ -113,38 +108,13 @@ void MatchmakingRecovery::OnState(MatchmakingMachine& machine, int state, Clock:
         m_entered = now;
         return;
     }
-    if (tearDown->Done || !m_enabled || !(m_finishedEarly || now - m_entered > TearDownTimeout))
+    if (tearDown->Done || !(m_finishedEarly || now - m_entered > TearDownTimeout))
         return;
     LOG_F(INFO, "Matchmaking was stuck after a failed connection (%s); searching again",
           m_finishedEarly ? "the session ended before the game waited for it" : "the session never reported its end");
     tearDown->Done = true; // what the missing event would have done
     m_finishedEarly = false;
     m_entered = now;
-    ++m_recoveries;
-}
-
-void MatchmakingRecovery::Load(const YAML::Node& section)
-{
-    m_enabled = Get(section, "Enabled", true);
-}
-
-void MatchmakingRecovery::Save(YAML::Node section) const
-{
-    section["Enabled"] = m_enabled.load();
-}
-
-void MatchmakingRecovery::DrawSettings()
-{
-    DisabledScope unavailable(!m_hooked);
-    bool enabled = m_enabled;
-    if (ImGui::Checkbox("Recover Stuck Matchmaking", &enabled))
-        m_enabled = enabled;
-    HelpMarker("When connecting to an opponent fails, the game can wait forever (\"Connecting to opponent\") and ignore changes of "
-               "stage or mode. This makes it search again after 8 seconds.");
-    if (m_recoveries > 0) {
-        ImGui::SameLine();
-        ImGui::Text("(%d times)", m_recoveries.load());
-    }
 }
 
 } // namespace overlay

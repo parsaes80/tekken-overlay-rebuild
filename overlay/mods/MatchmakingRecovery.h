@@ -1,11 +1,8 @@
 #pragma once
 // Gets online matchmaking going again when the game waits forever for a failed session to be torn down.
 
-#include <atomic>
 #include <chrono>
 #include <cstdint>
-
-#include "mods/Mod.h"
 
 namespace overlay {
 
@@ -27,14 +24,10 @@ struct MatchmakingMachine {
     bool HasCurrent;
 };
 
-class MatchmakingRecovery : public Mod {
+class MatchmakingRecovery {
 public:
     explicit MatchmakingRecovery(void* runState); // void run(machine, result, state, task), once per gameplay step
-    ~MatchmakingRecovery() override;
-    const char* SettingsKey() const override { return "MatchmakingRecovery"; }
-    void Load(const YAML::Node& section) override;
-    void Save(YAML::Node section) const override;
-    void DrawSettings() override;
+    ~MatchmakingRecovery();
 
     using Clock = std::chrono::steady_clock;
     void OnState(MatchmakingMachine& machine, int state, Clock::time_point now); // before every run; on one of the game's fibers
@@ -42,8 +35,6 @@ public:
 private:
     static constexpr int TearingDown = 10;
     bool m_hooked = false;
-    std::atomic<bool> m_enabled { true };
-    std::atomic<int> m_recoveries { 0 };
     int m_state = -1;
     bool m_finishedEarly = false;
     Clock::time_point m_entered;
