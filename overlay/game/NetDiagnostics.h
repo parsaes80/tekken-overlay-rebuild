@@ -1,6 +1,6 @@
 #pragma once
 // Logs what online matchmaking is doing: the netcode's own messages and changes in the game's matchmaking state.
-// Read only. Runs only while a file named "fps-diag" is next to the DLL.
+// Read only. Off: its line in Overlay.cpp is commented out.
 
 #include <chrono>
 #include <cstdint>

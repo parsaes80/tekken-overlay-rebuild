@@ -17,7 +17,7 @@ constexpr struct {
     const char* Name;
 } Qualities[] = { { 2, "DLAA" }, { 4, "Quality" }, { 5, "Balanced" }, { 6, "Performance" } };
 
-// Only what differs: a value set from the console outranks the game's own options until it is restarted.
+// Only what differs.
 static void SetVariable(const std::wstring& name, float value)
 {
     if (std::fabs(unreal::GetConsoleFloat(name) - value) > 0.05f)

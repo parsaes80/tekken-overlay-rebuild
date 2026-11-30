@@ -31,7 +31,8 @@ and follow [Installing](#installing). There is no injector to run: the mod loads
 - **Antivirus:** the DLLs are unsigned and hook the game, so antivirus software may flag them.
 - **Files:** settings, the pattern cache and `tekken-overlay.log` are kept in `TekkenOverlay/`. Creating an empty file named
   `fps-diag` there adds frame-rate and CPU-cost diagnostics to the log every 5 seconds.
-- **Font:** the "Font Size" option uses Windows' Segoe UI, or `TekkenOverlay/ui.ttf` if you add one.
+- **Font:** the "Font Size" option uses Windows' Segoe UI (Tahoma or Arial where it is missing), or `TekkenOverlay/ui.ttf` if
+  you add one.
 
 Tested on Windows and on Linux with Proton.
 
@@ -54,7 +55,6 @@ FSR needs one file: download `amd_fidelityfx_upscaler_dx12.dll` from AMD's
 `TekkenOverlay` folder. It is AMD's closed-source file and is not part of this project. DLSS needs nothing.
 
 If anything fails, the game's own FSR 2 is used.
-
 
 ## Why
 
@@ -84,7 +84,7 @@ If anything fails, the game's own FSR 2 is used.
 - **FSR 4 / DLSS** *(new in this rebuild, experimental)*: AMD FSR 4 in place of the game's FSR 2, or the game's DLSS on
   Nvidia RTX cards, at native resolution or upscaled, as an anti-aliasing method. See [FSR 4 and DLSS](#fsr-4-and-dlss).
 - Global illumination and reflection quality and method (e.g. Lumen, SSGI, SSR), anti-aliasing method
-  (TAA, TSR, FXAA, MSAA or off).
+  (TAA, TSR, FXAA, MSAA or off). The mod's choice is applied at every fight start; "Game default" leaves it to the game.
 - Lighting: disable character lights, their light on water, or other lights; custom character light colour.
 - Engine show flags (toggle individual rendering features) and Lit / Unlit view mode.
 - Field of view, aspect-ratio "black bars" fix, preserve vertical FOV.

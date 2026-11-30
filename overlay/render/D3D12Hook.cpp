@@ -1,5 +1,6 @@
 #include "render/D3D12Hook.h"
 
+#include <d3d11.h>
 #include <imgui.h>
 #include <imgui_impl_dx12.h>
 
@@ -35,7 +36,7 @@ static void SafeRelease(T*& object)
     }
 }
 
-// Creates throwaway D3D12 objects just to read their vtables (0x1800eacc0).
+// Creates throwaway objects just to read their vtables (0x1800eacc0).
 static bool GetD3D12Methods(D3D12Methods& methods)
 {
     WNDCLASSEXA windowClass = { sizeof(windowClass), CS_HREDRAW | CS_VREDRAW, DefWindowProcA, 0, 0,
@@ -49,6 +50,7 @@ static bool GetD3D12Methods(D3D12Methods& methods)
     IDXGIAdapter* adapter = nullptr;
     ID3D12Device* device = nullptr;
     ID3D12CommandQueue* queue = nullptr;
+    ID3D11Device* device11 = nullptr;
     IDXGISwapChain* swapChain = nullptr;
 
     do {
@@ -62,7 +64,7 @@ static bool GetD3D12Methods(D3D12Methods& methods)
             break;
 
         DXGI_SWAP_CHAIN_DESC desc = {};
-        desc.BufferDesc = { 100, 100, { 60, 1 }, DXGI_FORMAT_R8G8B8A8_UNORM };
+        desc.BufferDesc = { 100, 100, { 60, 1 }, DXGI_FORMAT_R10G10B10A2_UNORM };
         desc.SampleDesc = { 1, 0 };
         desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
         desc.BufferCount = 2;
@@ -70,8 +72,14 @@ static bool GetD3D12Methods(D3D12Methods& methods)
         desc.Windowed = TRUE;
         desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
         desc.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
-        if (FAILED(factory->CreateSwapChain(queue, &desc, &swapChain)))
-            break;
+
+        // Swap chains of both APIs share a vtable; RenoDX mixes up the formats of two on one D3D12 device and crashes the GPU.
+        D3D11CreateDevice(adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device11, nullptr, nullptr);
+        if (!device11 || FAILED(factory->CreateSwapChain(device11, &desc, &swapChain))) {
+            LOG_F(WARNING, "No D3D11 swap chain; using a D3D12 one to find Present");
+            if (FAILED(factory->CreateSwapChain(queue, &desc, &swapChain)))
+                break;
+        }
 
         void** queueVtable = *reinterpret_cast<void***>(queue);
         void** swapChainVtable = *reinterpret_cast<void***>(swapChain);
@@ -82,6 +90,7 @@ static bool GetD3D12Methods(D3D12Methods& methods)
     } while (false);
 
     SafeRelease(swapChain);
+    SafeRelease(device11);
     SafeRelease(queue);
     SafeRelease(device);
     SafeRelease(adapter);
@@ -226,20 +235,27 @@ bool D3D12Hook::CreateResources(IDXGISwapChain3* swapChain)
         || FAILED(m_device->CreateDescriptorHeap(&rtvDesc, IID_PPV_ARGS(&m_rtvHeap))))
         return fail("ERROR: D3D12Device->CreateDescriptorHeap");
 
-    CreateRenderTargets();
+    if (!CreateRenderTargets())
+        return fail("ERROR: swapChain->GetBuffer");
     return true;
 }
 
-void D3D12Hook::CreateRenderTargets()
+bool D3D12Hook::CreateRenderTargets()
 {
     const UINT increment = m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     D3D12_CPU_DESCRIPTOR_HANDLE handle = m_rtvHeap->GetCPUDescriptorHandleForHeapStart();
     for (UINT i = 0; i < m_frames.size(); ++i) {
-        m_swapChain->GetBuffer(i, IID_PPV_ARGS(&m_frames[i].BackBuffer));
-        m_device->CreateRenderTargetView(m_frames[i].BackBuffer, nullptr, handle);
+        ID3D12Resource*& buffer = m_frames[i].BackBuffer;
+        if (FAILED(m_swapChain->GetBuffer(i, IID_PPV_ARGS(&buffer))) || !buffer) {
+            buffer = nullptr;
+            return i > 0; // fewer buffers than before
+        }
+        m_format = buffer->GetDesc().Format;
+        m_device->CreateRenderTargetView(buffer, nullptr, handle);
         m_frames[i].Rtv = handle;
         handle.ptr += increment;
     }
+    return true;
 }
 
 void D3D12Hook::WaitForGpu()
@@ -290,7 +306,13 @@ HRESULT D3D12Hook::OnResizeBuffers(IDXGISwapChain3* swapChain, UINT count, UINT 
         swapChain->GetDesc(&m_desc);
         if (m_desc.BufferCount > m_frames.size()) // the SRV/RTV heaps are sized for the original count
             LOG_F(WARNING, "Swap chain buffer count grew to %u; overlay keeps %zu", m_desc.BufferCount, m_frames.size());
-        CreateRenderTargets();
+        const DXGI_FORMAT before = m_format;
+        if (!CreateRenderTargets())
+            LOG_F(WARNING, "The back buffers are unavailable after a resize");
+        else if (m_format != before) {
+            LOG_F(INFO, "Back buffer format changed from %d to %d", before, m_format);
+            FormatChanged.Emit();
+        }
     }
     return result;
 }
@@ -302,6 +324,8 @@ void D3D12Hook::SubmitImGuiDrawData()
     if (index >= m_frames.size())
         return;
     FrameContext& frame = m_frames[index];
+    if (!frame.BackBuffer)
+        return;
 
     if (m_fence->GetCompletedValue() < m_frameFenceValues[index]) {
         HANDLE event = CreateEventA(nullptr, FALSE, FALSE, nullptr);

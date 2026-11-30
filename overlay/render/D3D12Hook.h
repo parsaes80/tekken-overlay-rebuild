@@ -25,6 +25,7 @@ public:
 
     Signal<> Render;        // before the game's Present (overlay draws here)
     Signal<> BeforePresent; // after Render, immediately before the game's Present (frame limiter)
+    Signal<> FormatChanged; // the back buffers changed format (HDR switched, or an HDR add-on); the GPU is idle
     Signal<> Uninitialized; // render thread, right before resources are released
 
     void WaitForGpu(); // everything drawn so far, up to 1 s
@@ -38,7 +39,7 @@ public:
     ID3D12DescriptorHeap* SrvHeap() const { return m_srvHeap; }
     HWND Window() const { return m_desc.OutputWindow; }
     UINT BufferCount() const { return m_desc.BufferCount; }
-    DXGI_FORMAT Format() const { return m_desc.BufferDesc.Format; }
+    DXGI_FORMAT Format() const { return m_format; } // of the back buffers; the swap chain's own description can differ
 
 private:
     struct FrameContext {
@@ -48,7 +49,7 @@ private:
     };
 
     bool CreateResources(IDXGISwapChain3* swapChain);
-    void CreateRenderTargets();
+    bool CreateRenderTargets(); // false: nothing can be drawn until the next resize
     void ReleaseRenderTargets();
     void ReleaseResources();
 
@@ -60,6 +61,7 @@ private:
     std::function<void(D3D12Hook&)> m_onInitialized;
     IDXGISwapChain3* m_swapChain = nullptr;
     DXGI_SWAP_CHAIN_DESC m_desc {};
+    DXGI_FORMAT m_format = DXGI_FORMAT_UNKNOWN;
     ID3D12Device* m_device = nullptr;
     ID3D12CommandQueue* m_queue = nullptr;
     ID3D12GraphicsCommandList* m_commandList = nullptr;

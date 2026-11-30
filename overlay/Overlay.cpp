@@ -61,8 +61,7 @@ Overlay::Overlay(HMODULE module)
                                             reinterpret_cast<void*>(m_addresses.Players.Value));
 
     m_gameplay->Frame.Connect([this](double) { m_gameThread->RunTasksIfPaused(); });
-    if (Diagnostics::IsEnabled())
-        m_netDiagnostics = std::make_shared<NetDiagnostics>(*m_gameplay);
+    //m_netDiagnostics = std::make_shared<NetDiagnostics>(*m_gameplay); // logs online matchmaking in detail
 
     m_fsrUpscaler = std::make_shared<FsrUpscaler>(); // before the game creates its FSR 2 contexts
 
@@ -98,6 +97,13 @@ Overlay::~Overlay()
     m_gameThread.reset();
 }
 
+static void InitializeImGuiRenderer(D3D12Hook& d3d12)
+{
+    ImGui_ImplDX12_Init(d3d12.Device(), d3d12.BufferCount(), d3d12.Format(), d3d12.SrvHeap(),
+                        d3d12.SrvHeap()->GetCPUDescriptorHandleForHeapStart(),
+                        d3d12.SrvHeap()->GetGPUDescriptorHandleForHeapStart());
+}
+
 // 0x18003bac0 (render thread, first usable Present)
 void Overlay::OnD3D12Initialized(D3D12Hook& d3d12)
 {
@@ -111,9 +117,12 @@ void Overlay::OnD3D12Initialized(D3D12Hook& d3d12)
     io.Fonts->AddFontDefault();
 
     ImGui_ImplWin32_Init(d3d12.Window());
-    ImGui_ImplDX12_Init(d3d12.Device(), d3d12.BufferCount(), d3d12.Format(), d3d12.SrvHeap(),
-                        d3d12.SrvHeap()->GetCPUDescriptorHandleForHeapStart(),
-                        d3d12.SrvHeap()->GetGPUDescriptorHandleForHeapStart());
+    InitializeImGuiRenderer(d3d12);
+    // Its pipeline is made for one format.
+    d3d12.FormatChanged.Connect([&d3d12] {
+        ImGui_ImplDX12_Shutdown();
+        InitializeImGuiRenderer(d3d12);
+    });
     m_imguiReady = true;
 
     // CreateMods runs on the game thread (one-shot PostTick subscription).

@@ -18,6 +18,7 @@
 #include "game/ObjectScanner.h"
 #include "game/Unreal.h"
 #include "mods/FovChanger.h"
+#include "mods/GraphicsSettings.h"
 #include "mods/Lights.h"
 #include "mods/PerformanceTweaks.h"
 #include "mods/ShowFlags.h"
@@ -98,8 +99,8 @@ static void ProcessEvent(void* object, void* function, void* params)
     else if (name == "ExecuteConsoleCommand") {
         const std::wstring command = Field<unreal::FString>(params, 8).Data;
         g_commands.push_back(command);
-        if (const size_t space = command.find(L' '); space != std::wstring::npos && command[space + 1] != L'=')
-            g_variables[command.substr(0, space)] = std::stof(command.substr(space + 1));
+        if (const size_t space = command.find(L' '); space != std::wstring::npos)
+            g_variables[command.substr(0, space)] = std::stof(command.substr(space + (command[space + 1] == L'=' ? 2 : 1)));
     } else if (name == "GetConsoleVariableFloatValue")
         Field<float>(params, 16) = g_variables[Field<unreal::FString>(params, 0).Data];
     else if (name == "GetConsoleVariableIntValue")
@@ -480,6 +481,37 @@ int main()
         nvidia.SetEnabled(false);
         tick();
         Check(same(), "and can be turned off");
+    }
+
+    // ---- anti-aliasing method: the game and the mod set the same variable
+    {
+        void (*volatile modeTick)(void*, float) = &StubGameModeTick;
+        auto upscaler = std::make_shared<FsrUpscaler>();
+        g_dlssSupported = false;
+        Upscaling upscaling(gameThread, gameplay, upscaler);
+        GraphicsSettings graphics(gameThread, gameplay, upscaling);
+        float& method = g_variables[L"r.AntiAliasingMethod"];
+        auto fight = [&](const char* yaml) {
+            graphics.Load(YAML::Load(yaml));
+            gameplay.FightStart.Emit();
+            modeTick(nullptr, 0.016f);
+        };
+        method = 4;
+        fight("{UseGameAA: true}");
+        Check(method == 4, "Game default leaves the game's method");
+        fight("{UseGameAA: false, WantedAAMethod: 2}");
+        Check(method == 2, "a chosen method is set at fight start");
+        fight("{UseGameAA: true}");
+        Check(method == 4, "going back to Game default restores the game's method");
+        fight("{UseGameAA: false, WantedAAMethod: 1}");
+        method = 0; // changed in the game's options
+        fight("{UseGameAA: false, WantedAAMethod: 1}");
+        Check(method == 1, "the mod's choice is set again at the next fight");
+        fight("{UseGameAA: true}");
+        Check(method == 0, "and the game's newer choice is the one restored");
+        method = 3;
+        fight("{UseGameAA: true}");
+        Check(method == 3, "after that the game decides");
     }
 
     std::puts(g_failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED");

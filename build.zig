@@ -173,8 +173,8 @@ pub fn build(b: *std.Build) void {
     ctx.addThirdPartyIncludes(dll_module);
     linkCore(dll_module, &core_libs);
     dll_module.linkLibrary(imgui_backends);
-    for ([_][]const u8{ "d3d12", "dxgi", "d3dcompiler_47", "imm32", "user32", "gdi32", "shell32", "dwmapi", "ole32" }) |lib|
-        dll_module.linkSystemLibrary(lib, .{});
+    const dll_libs = [_][]const u8{ "d3d12", "d3d11", "dxgi", "d3dcompiler_47", "imm32", "user32", "gdi32", "shell32", "dwmapi", "ole32" };
+    for (dll_libs) |lib| dll_module.linkSystemLibrary(lib, .{});
     const dll = b.addLibrary(.{ .linkage = .dynamic, .name = "Tekken8Overlay", .root_module = dll_module });
     // zig-out/bin mirrors the game folder: dwmapi.dll next to the exe, the rest in TekkenOverlay/.
     const overlay_dir: std.Build.InstallDir = .{ .custom = "bin/TekkenOverlay" };
@@ -205,12 +205,16 @@ pub fn build(b: *std.Build) void {
     // ---- tests: zig build test ----------------------------------------------------------------
     const test_step = b.step("test", "Build and run the scanner, math, frame pacer and proxy tests (via Wine off Windows)");
     const host_is_windows = b.graph.host.result.os.tag == .windows;
-    for ([_][]const u8{ "scanner_test", "transform_math_test", "frame_pacer_test", "interpolation_test", "show_flags_test", "fsr_upscaler_test", "gpu_profiler_test", "menu_test", "tweaks_test", "net_diagnostics_test", "matchmaking_test" }) |name| {
+    for ([_][]const u8{ "scanner_test", "transform_math_test", "frame_pacer_test", "interpolation_test", "show_flags_test", "fsr_upscaler_test", "gpu_profiler_test", "menu_test", "tweaks_test", "net_diagnostics_test", "matchmaking_test", "d3d12_hook_test" }) |name| {
         const m = ctx.module();
         m.addCSourceFiles(.{ .root = b.path("tests"), .files = &.{b.fmt("{s}.cpp", .{name})}, .flags = &project_cxx_flags });
         m.addIncludePath(b.path("overlay"));
         ctx.addThirdPartyIncludes(m);
         linkCore(m, &core_libs);
+        if (std.mem.eql(u8, name, "d3d12_hook_test")) {
+            m.linkLibrary(imgui_backends);
+            for (dll_libs) |lib| m.linkSystemLibrary(lib, .{});
+        }
         const t = b.addExecutable(.{ .name = name, .root_module = m });
         const run = if (host_is_windows) b.addRunArtifact(t) else blk: {
             const r = b.addSystemCommand(&.{"wine"});

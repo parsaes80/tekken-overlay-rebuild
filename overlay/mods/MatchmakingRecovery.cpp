@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstring>
 
-#include "core/Diagnostics.h"
 #include "core/Hook.h"
 #include "core/Log.h"
 #include "core/Memory.h"
@@ -101,8 +100,7 @@ MatchmakingRecovery::~MatchmakingRecovery()
 void MatchmakingRecovery::OnState(MatchmakingMachine& machine, int state, Clock::time_point now)
 {
     const bool entering = !machine.HasCurrent || machine.Current != state;
-    if (state != m_state && Diagnostics::IsEnabled())
-        LOG_F(INFO, "[net] matchmaking state %d -> %d", m_state, state);
+    //if (state != m_state) LOG_F(INFO, "[net] matchmaking state %d -> %d", m_state, state);
     m_state = state;
     if (state != TearingDown)
         return;

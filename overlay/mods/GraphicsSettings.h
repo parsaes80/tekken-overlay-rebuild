@@ -32,6 +32,7 @@ private:
     std::string m_consoleConfigInput;
     void ApplyAll();
     void ApplyAntiAliasing();
+    void SetAntiAliasingMethod(int method); // game thread
     void SelectAntiAliasing(); // shows the loaded choice in the menu
     void ApplyConsoleConfig();
     void SetPostProcessingVolumesEnabled(bool enabled);
@@ -44,6 +45,7 @@ private:
     int m_reflectionMethod = 2;
     int m_aaMethod = 2;         // r.AntiAliasingMethod
     bool m_gameDefaultAA = true; // leave the game's choice alone
+    int m_gameAA = 0, m_setAA = -1; // game thread: the game's method, and ours if we set one
     Upscaling& m_upscaling;
     unreal::FLinearColor m_lightColor;
     std::string m_consoleConfig;

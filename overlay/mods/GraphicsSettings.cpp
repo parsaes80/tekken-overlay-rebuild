@@ -139,9 +139,21 @@ void GraphicsSettings::SelectAntiAliasing()
 
 void GraphicsSettings::ApplyAntiAliasing()
 {
-    if (!m_gameDefaultAA)
-        m_gameThread.ExecuteConsoleCommand(L"r.AntiAliasingMethod =" + std::to_wstring(m_aaMethod));
+    m_gameThread.Run([this, method = m_gameDefaultAA ? -1 : m_aaMethod] { SetAntiAliasingMethod(method); });
     m_upscaling.Apply();
+}
+
+// -1 = the game's own choice. The game sets the same variable when its options are applied; the last one set counts.
+void GraphicsSettings::SetAntiAliasingMethod(int method)
+{
+    constexpr const wchar_t* Variable = L"r.AntiAliasingMethod";
+    const int current = unreal::GetConsoleInt(Variable);
+    if (method < 0 && m_setAA < 0)
+        return;
+    if (m_setAA < 0 || current != m_setAA)
+        m_gameAA = current; // the game chose it
+    m_setAA = method;
+    unreal::ExecuteConsoleCommand(std::wstring(Variable) + L" =" + std::to_wstring(method < 0 ? m_gameAA : method));
 }
 
 void GraphicsSettings::ApplyAll()
