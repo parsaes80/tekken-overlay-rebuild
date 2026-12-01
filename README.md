@@ -50,9 +50,10 @@ The last entry of **Anti Aliasing Method** depends on the graphics card; the lin
 AMD's DLL chooses the FSR version and model, and the driver may provide a newer one. Only an RX 6700 XT has been tested;
 the other rows follow AMD's and Nvidia's documentation.
 
-FSR needs one file: download `amd_fidelityfx_upscaler_dx12.dll` from AMD's
-[FSR SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/main/Kits/FidelityFX/signedbin) and put it in the
-`TekkenOverlay` folder. It is AMD's closed-source file and is not part of this project. DLSS needs nothing.
+FSR needs `amd_fidelityfx_upscaler_dx12.dll` in the `TekkenOverlay` folder. The release download includes it: AMD's file,
+unmodified, under the MIT license. It is not in this repository; when building from source, get it from AMD's
+[FSR SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/main/Kits/FidelityFX/signedbin). `zig build` copies
+it if it is in `.private/` together with its license, `amd_fidelityfx_LICENSE.txt`. DLSS needs nothing.
 
 If anything fails, the game's own FSR 2 is used.
 

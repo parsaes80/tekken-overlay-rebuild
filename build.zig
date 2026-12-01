@@ -120,6 +120,13 @@ fn checkSubmodules(b: *std.Build) ?*std.Build.Step {
         "(To upgrade a library on purpose, see docs/codebase.md section 10.)", .{drift.items})).step;
 }
 
+fn fileExists(b: *std.Build, path: []const u8) bool {
+    b.graph.poisonCache(); // see checkSubmodules
+    const root = b.root.toString(b.allocator) catch @panic("OOM");
+    std.Io.Dir.cwd().access(b.graph.io, b.fmt("{s}/{s}", .{ root, path }), .{}) catch return false;
+    return true;
+}
+
 pub fn build(b: *std.Build) void {
     const ctx = Context{
         .b = b,
@@ -183,6 +190,13 @@ pub fn build(b: *std.Build) void {
         .implib_dir = .disabled,
         .pdb_dir = .disabled,
     }).step);
+
+    // AMD's FSR DLL and its license, which must go with it; both are optional and not in git.
+    const fsr_files = [_][]const u8{ "amd_fidelityfx_upscaler_dx12.dll", "amd_fidelityfx_LICENSE.txt" };
+    for (fsr_files) |name| {
+        if (!fileExists(b, b.fmt(".private/{s}", .{name}))) break;
+    } else for (fsr_files) |name|
+        b.getInstallStep().dependOn(&b.addInstallFileWithDir(b.path(b.fmt(".private/{s}", .{name})), overlay_dir, name).step);
 
     // ---- dwmapi.dll: proxy that loads the overlay without the injector ------------------------
     const proxy_module = ctx.module();
