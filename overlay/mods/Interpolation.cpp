@@ -218,7 +218,8 @@ void Interpolation::Save(YAML::Node section) const
 void Interpolation::DrawSettings()
 {
     ImGui::Checkbox("Enable Interpolation", &m_enabled);
-    HelpMarker("Enables interpolation of camera and character actors in gameplay, add a small delay(8ms) to the game");
+    HelpMarker("Smooths the camera and characters between gameplay updates. Shows the picture about 8 ms later on average; "
+               "inputs are not delayed.");
 }
 
 } // namespace overlay
