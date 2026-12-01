@@ -167,7 +167,7 @@ Every `Hook<Sig, Id>` instantiation owns one static trampoline, so each Sig+Id p
   Reported as an Nvidia card under Proton (and without Proton's `amdxc64`), AMD's DLL runs 3.1.6; with it, `FSR 4.1.1 *`.
 - **DLSS:** offered instead of FSR where `DLSSLibrary::IsDLSSSupported` says so (asked once, in `Upscaling::Load`).
   `SetDLSSMode` sets `r.ScreenPercentage` and `r.NGX.DLSS.Enable`, with code priority; other variables are set from the console,
-  as the game's own graphics options do, so whichever was set last applies. Not tested on an Nvidia card.
+  as the game's own graphics options do, so whichever was set last applies.
 - **Online matchmaking log** (`game/NetDiagnostics`, off: uncomment its line in `Overlay.cpp`): replaces two entries in the vtable of Diarkis's
   `DelegateLogger` (the netcode's logger, found by type name) to copy its messages, polls the matchmaking scene, manager
   and sequence for small integers that change, and samples where the game's tasks wait (`[net] task place N = RVAs`). The stub
