@@ -11,6 +11,44 @@ and follow [Installing](#installing). There is no injector to run: the mod loads
 > **This is an unofficial project.** It is not made, endorsed or supported by KulaGGin or by Bandai Namco.
 > All credit for the original design and features goes to KulaGGin.
 
+## What the overlay does
+
+`dwmapi.dll` loads `Tekken8Overlay.dll` together with Tekken 8. Inside the game, **F1** opens a Settings window:
+
+**Frame rate and smoothness**
+- **FPS unlocker:** raises the game's 60 fps cap (to any value, e.g. 144 or 240) while gameplay still runs
+  at a fixed 60 Hz, so game speed and frame data are unchanged.
+- **Precise frame limiter** *(new in this rebuild)*: limits the frame rate RTSS-style, right before each frame
+  is shown and on a fixed schedule, for even frame times instead of the game's own jittery limiter.
+- **Interpolation:** the camera, both fighters and every bone of both skeletons are blended between
+  60 Hz states, so high frame rates actually look smooth instead of repeating frames. Round resets, teleports
+  and camera cuts are not blended.
+
+**Graphics**
+- **FSR 4 / DLSS** *(new in this rebuild, experimental)*: AMD FSR 4 in place of the game's FSR 2, or the game's DLSS on
+  Nvidia RTX cards, at native resolution or upscaled, as an anti-aliasing method. See [FSR 4 and DLSS](#fsr-4-and-dlss).
+- Global illumination and reflection quality and method (e.g. Lumen, SSGI, SSR), anti-aliasing method
+  (TAA, TSR, FXAA, MSAA or off). The mod's choice is applied at every fight start; "Game default" leaves it to the game.
+- Lighting: disable character lights, their light on water, or other lights; custom character light colour.
+- Engine show flags (toggle individual rendering features) and Lit / Unlit view mode.
+- Field of view, aspect-ratio "black bars" fix, preserve vertical FOV.
+- A custom list of Unreal console commands, applied at every fight start.
+
+**Performance tweaks:** replace all materials with the default material, disable effects.
+
+**Misc**
+- **Network lag:** lock input delay to a fixed number of frames.
+- **Stuck matchmaking recovery** *(new in this rebuild, always on)*: searches again when the game hangs on "Connecting to
+  opponent" after a failed connection.
+- **Console:** brings back Unreal Engine's `~` console.
+- **Hide All HUD Elements** *(new in this rebuild)*: hides the fight HUD (health bars, timer, round counter,
+  names, gauges), the ROUND / FIGHT / KO banners, button prompts, and practice and replay overlays. It only acts
+  during fights, from a second after a fight starts; menus and loading screens are left alone.
+
+Settings are saved to `TekkenOverlay/Tekken8OverlaySettings.yaml` with the same keys as the original plus a few
+new ones, so existing settings files can be reused. The exception is engine show flags: from an old file, only
+flags that were turned off are kept.
+
 ## Installing
 
 1. Get the files: download and extract the zip from
@@ -67,44 +105,6 @@ If anything fails, the game's own FSR 2 is used.
   (image base `0x180000000`), so it can be checked against the binary.
 - **Documented process.** `docs/` contains the full reverse-engineering notes, the decompiled pseudocode
   of key functions, and a step-by-step description of how the reconstruction was done.
-
-## What the overlay does
-
-`dwmapi.dll` loads `Tekken8Overlay.dll` together with Tekken 8. Inside the game, **F1** opens a Settings window:
-
-**Frame rate and smoothness**
-- **FPS unlocker:** raises the game's 60 fps cap (to any value, e.g. 144 or 240) while gameplay still runs
-  at a fixed 60 Hz, so game speed and frame data are unchanged.
-- **Precise frame limiter** *(new in this rebuild)*: limits the frame rate RTSS-style, right before each frame
-  is shown and on a fixed schedule, for even frame times instead of the game's own jittery limiter.
-- **Interpolation:** the camera, both fighters and every bone of both skeletons are blended between
-  60 Hz states, so high frame rates actually look smooth instead of repeating frames. Round resets, teleports
-  and camera cuts are not blended.
-
-**Graphics**
-- **FSR 4 / DLSS** *(new in this rebuild, experimental)*: AMD FSR 4 in place of the game's FSR 2, or the game's DLSS on
-  Nvidia RTX cards, at native resolution or upscaled, as an anti-aliasing method. See [FSR 4 and DLSS](#fsr-4-and-dlss).
-- Global illumination and reflection quality and method (e.g. Lumen, SSGI, SSR), anti-aliasing method
-  (TAA, TSR, FXAA, MSAA or off). The mod's choice is applied at every fight start; "Game default" leaves it to the game.
-- Lighting: disable character lights, their light on water, or other lights; custom character light colour.
-- Engine show flags (toggle individual rendering features) and Lit / Unlit view mode.
-- Field of view, aspect-ratio "black bars" fix, preserve vertical FOV.
-- A custom list of Unreal console commands, applied at every fight start.
-
-**Performance tweaks:** replace all materials with the default material, disable effects.
-
-**Misc**
-- **Network lag:** lock input delay to a fixed number of frames.
-- **Stuck matchmaking recovery** *(new in this rebuild, always on)*: searches again when the game hangs on "Connecting to
-  opponent" after a failed connection.
-- **Console:** brings back Unreal Engine's `~` console.
-- **Hide All HUD Elements** *(new in this rebuild)*: hides the fight HUD (health bars, timer, round counter,
-  names, gauges), the ROUND / FIGHT / KO banners, button prompts, and practice and replay overlays. It only acts
-  during fights, from a second after a fight starts; menus and loading screens are left alone.
-
-Settings are saved to `TekkenOverlay/Tekken8OverlaySettings.yaml` with the same keys as the original plus a few
-new ones, so existing settings files can be reused. The exception is engine show flags: from an old file, only
-flags that were turned off are kept.
 
 ## How it works (short version)
 
