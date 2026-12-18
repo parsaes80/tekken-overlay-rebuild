@@ -45,7 +45,6 @@ GameAddresses ResolveGameAddresses()
 "48 89 5C 24 ?? 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 ?? ?? ?? ?? ?? 8B ?? 48 89 54 24 ?? 4C 8B ?? 48 89 4C 24 ?? 45 33 ??");
     a.GameModeTick = Function("AGameModeBase::Tick", "48 89 5C 24 10 57 48 83 EC 20 48 8B F9 E8 ?? ?? ?? ?? 48 8B 87");
     a.TekkenTick = Function("Tekken8Tick", "48 8B 0D ?? ?? ?? ?? 48 85 C9 74 0A 48 8B 01 0F 28 C8");
-    a.RunMatchmakingState = Function("RunMatchmakingState", "48 89 5C 24 18 4C 89 4C 24 20 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 40 45 8B F8 48 8B F9 4C 8B 01 49 8B 40 08 49 8B C8 80 78 19 00");
     a.StaticLoadObject = Function("StaticLoadObject","40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 A8 FE FF FF 48 81 EC 58 02 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 48");
     a.DoUpdateCamera = Function("APlayerCameraManager::DoUpdateCamera", "48 8B C4 48 89 58 18 55 56 57 48 81 EC 50");
     a.SetActorLocationAndRotation = Function("AActor::SetActorLocationAndRotation", "48 81 EC 68 01 00 00 48 8B 89 A0 01 00 00 48 85 C9 74 71");
