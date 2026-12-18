@@ -306,4 +306,16 @@ pub fn build(b: *std.Build) void {
         .include_extensions = &.{".png"},
     });
     b.step("preview", "Render the Settings window offscreen to zig-out/preview/*.png (Wine)").dependOn(&install_preview.step);
+
+    // Offline pattern tool, written in Odin; only this step needs the Odin compiler.
+    const build_patterns = b.addSystemCommand(&.{ "odin", "build", "tools/patterns", "-o:speed" });
+    const patterns_exe = build_patterns.addPrefixedOutputFileArg("-out:", "patterns");
+    build_patterns.has_side_effects = true; // zig can't see the .odin sources
+    const run_patterns = std.Build.Step.Run.create(b, "run patterns");
+    run_patterns.addFileArg(patterns_exe);
+    run_patterns.addPassthruArgs();
+    run_patterns.setCwd(b.path("."));
+    run_patterns.has_side_effects = true;
+    run_patterns.stdio = .inherit;
+    b.step("patterns", "Check byte patterns against a game exe: zig build patterns -- check <exe>").dependOn(&run_patterns.step);
 }

@@ -13,7 +13,7 @@ the **original** `Tekken8Overlay.dll` (image base `0x180000000`) unless stated o
     `procedure_pseudo_code`, `procedure_callers`, `procedure_callees`, `xrefs`, `read_bytes`,
     `search_strings`, `resolve_containing_procedure`, `analyze_function`. The pseudocode is in
     `normalized_result`.
-  - CLI: `tools/re/decompile.sh` wraps `npx -y rea-agents@6.5.0 decompile <dll> <addr>`. Each call re-launches
+  - CLI: `tools/re/decompile.py <dll> <addr>...` wraps `npx -y rea-agents@6.5.0 decompile <dll> <addr>`. Each call re-launches
     REA and Ghidra (~1–2 min), so batch several addresses into one run.
 - **llvm-objdump** for quick disassembly of any address range, in the DLL or in the 175 MB game exe.
 
@@ -42,7 +42,7 @@ the **original** `Tekken8Overlay.dll` (image base `0x180000000`) unless stated o
 - **Signal wiring:** `FUN_18007db00(delegate, invoke, manager, vtbl)` + `local_x = handler` +
   `FUN_18007d0c0(signal, delegate)` = connect. Following which object the signal belongs to (e.g. `[rsi+0x30]`
   = TekkenGateway) tells *when* a handler runs.
-- **Checking a pattern against the real game offline:** `tools/check_patterns.py`. Equivalence is proven when
+- **Checking a pattern against the real game offline:** `zig build patterns -- check <exe>`. Equivalence is proven when
   the hit RVA equals the original DLL's `assets/PatternsCache.yaml[TimeDateStamp]` for that game build.
 - **Mapping a reflected UE name to its class in the game exe:** a UFunction name string is referenced from its
   `FFunctionParams` (`OuterFunc` = `Z_Construct_UClass_*`). That function's first `lea rdx` points to the

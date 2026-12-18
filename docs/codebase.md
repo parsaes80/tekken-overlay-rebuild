@@ -38,7 +38,7 @@ overlay/                     Tekken8Overlay.dll
 tests/                       scanner_test, transform_math_test (zig build test, via Wine), dll_loader (manual Wine smoke), ui_preview (offscreen PNG)
 build.zig                    the build (zig 0.17; output zig-out/)
 compile_flags.txt            include paths and flags for clangd
-tools/                       check_patterns.py (patterns vs a game exe), rgba_to_png.py, re/ (reverse-engineering helpers)
+tools/                       patterns/ (patterns vs a game exe, Odin), rgba_to_png.py, re/ (reverse-engineering helpers)
 third_party/                 git submodules, unmodified: imgui v1.90.1, minhook 8af6b4a, yaml-cpp 0.8.0, loguru v2.2.0 (see .gitmodules)
 docs/                        reverse-engineering notes, decompiled pseudocode, UI screenshots
 ```
@@ -54,7 +54,7 @@ and mingw-w64), so Windows binaries build on any host without Visual Studio or t
 | `zig build test` | builds and runs `scanner_test` and `transform_math_test` (through Wine when not on Windows) |
 | `zig build preview [-Dpreview-settings=<yaml>]` | `ui_preview.exe` under Wine renders `zig-out/preview/preview-{display-settings,misc,engine-show-flags}.png`. Without `-Dpreview-settings` the pages show default settings. Linux/macOS + Wine only. |
 | `zig build -Doptimize=debug` | debug build |
-| `python3 -I tools/check_patterns.py <Polaris-Win64-Shipping.exe> overlay/game/GameAddresses.cpp` | verifies every pattern hits exactly once in a game build. Run it after each Tekken patch. |
+| `zig build patterns -- check <Polaris-Win64-Shipping.exe>` | verifies every pattern in `GameAddresses.cpp` hits exactly once in a game build. Run it after each Tekken patch. Needs the Odin compiler. |
 
 How `build.zig` is organised:
 - **Vendored libraries:** `imgui`, `imgui_backends` (DX12 + Win32; linked only by the DLL), `minhook`,
@@ -146,7 +146,7 @@ Every `Hook<Sig, Id>` instantiation owns one static trampoline, so each Sig+Id p
 ## 8. Adding or changing a mod
 1. Add `mods/<Name>.h` and `.cpp` (derive `Mod`), and list the `.cpp` in `build.zig`.
 2. Route engine changes through `GameThread::Run`. Hook via `Hook<Sig, uniqueId>`.
-3. Find the target with a unique pattern in `GameAddresses` and run `tools/check_patterns.py`.
+3. Find the target with a unique pattern in `GameAddresses` and run `zig build patterns -- check <exe>`.
 4. Construct it in `Overlay::CreateMods`, add it to `m_mods` (for Load/Save) and draw it from a page in
    `menu/Pages.cpp`, inside a `BeginGroupPanel`.
 5. Check the layout with `zig build preview`; check runtime behaviour with the `fps-diag` log.

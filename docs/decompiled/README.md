@@ -1,7 +1,7 @@
 # Saved pseudocode (REA / Ghidra 12.1.2) of the original Tekken8Overlay.dll
 
 Each `<address>.c` is the REA `decompile` output for that function. Regenerate any of them with
-`DLL=<original Tekken8Overlay.dll> tools/re/decompile.sh <address>`, or with the REA MCP
+`python3 -I tools/re/decompile.py <original Tekken8Overlay.dll> <address>`, or with the REA MCP
 `procedure_pseudo_code` (see `../re-workflow.md`).
 
 | file | function |
