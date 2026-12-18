@@ -24,7 +24,6 @@ struct GameAddresses {
     Descriptor DoUpdateCamera;
     Descriptor SetActorLocationAndRotation;
     Descriptor PerformAnimationProcessing;
-    Descriptor RunMatchmakingState;
     Descriptor StaticLoadObject;
 
     // StructWithDynamicOffsets: UGameViewportClient field offsets used by ShowFlags.

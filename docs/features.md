@@ -388,16 +388,20 @@ DebugModule::EnableLumenCheckboxChecked (`FUN_1800162e0`), not to DisplaySetting
   also colors the water: one light has one color, and the mod adds no lights.
 - The aspect ratio only has an effect on a constrained camera (or with Preserve Y FOV), so the mod sets the constrain bit.
 
-### Online matchmaking (rebuild-only, `mods/MatchmakingRecovery`)
-- A fiber runs a state machine once per gameplay step: `run(machine, result, state, task)`. States 0 idle, 1-3 searching, 4
-  matched, 5 connecting (20 s limit), 6 syncing (14 s limit), 7 confirm, 8 and 9 going to the match, 10 tearing a session down.
-  State objects are `{destroy, enter, update, event}`; `enter` runs on the first step after a change.
+### Online matchmaking (no mod; notes for the netcode)
+- A fiber runs a state machine once per gameplay step: `run(machine, result, state, task)`, game RVA 0x5c0aef0 in build
+  1796739071, pattern `48 89 5C 24 18 4C 89 4C 24 20 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 40 45 8B F8 48
+  8B F9 4C 8B 01 49 8B 40 08 49 8B C8 80 78 19 00`. States 0 idle, 1-3 searching, 4 matched, 5 connecting (20 s limit), 6
+  syncing (14 s limit), 7 confirm, 8 and 9 going to the match, 10 tearing a session down. State objects are
+  `{destroy, enter, update, event}`; `enter` runs on the first step after a change.
+- The machine is `std::map<int, State*>` at +0, a queue of events at +0x10, the current state at +0x28 and whether it is set
+  at +0x2c. Each step runs `enter` if the state changed, then hands the queued events to the state, then runs `update`.
 - Starting a search does nothing unless the state is 0; cancelling in state 5 or later only sets a flag.
-- State 10 has no limit. `enter` clears `Done` (+8) and destroys the session; event 10 sets it; `update` then goes to state 3. If
-  the event comes before `enter`, or to the previous state, it is lost and the game waits forever ("Connecting to opponent").
-  The recovery sets `Done` at once when it came too early, else after 8 s. In a 50-minute session (2026-11-29), 13 connection
-  attempts failed in state 5: the 6 that ran into the 20 s limit tore down normally, and in all 7 that ended sooner (5-6 s, on an
-  event) `Done` was already set before `enter`; each was recovered. Every tear-down took 22-54 ms.
+- State 10 has no limit. `enter` clears `Done` (+8) and destroys the session; event 10 sets it; `update` then goes to state 3.
+- Before build 1796739071 events went to the state at once, so one that came before `enter`, or to the previous state, was lost
+  and the game waited forever ("Connecting to opponent"). In a 50-minute session (2026-11-29), 7 of 13 failed connections
+  hung this way. The rebuild had a recovery that set `Done` itself. The event queue delivers such an event after `enter`, so
+  the recovery was removed (not yet checked online; an event handed to state 5 in its last step would still be lost).
 
 ## 8. PerformanceStages (+ PerformanceStagesGateway) **[C]**
 Settings `TekkenOverlayCommon::BusinessLayer::PerformanceStages` (all six default false).

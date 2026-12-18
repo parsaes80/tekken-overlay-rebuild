@@ -91,7 +91,6 @@ Overlay::~Overlay()
     m_windowHook.reset();
     m_gpuProfiler.reset();
     m_netDiagnostics.reset();
-    m_matchmakingRecovery.reset();
     m_mods.clear();
     m_fsrUpscaler.reset();
     m_gameplay.reset();
@@ -155,8 +154,6 @@ void Overlay::CreateMods()
         reinterpret_cast<void*>(m_addresses.SetActorLocationAndRotation.Value),
         reinterpret_cast<void*>(m_addresses.PerformAnimationProcessing.Value));
     m_watermark = std::make_shared<Watermark>(*graphics);
-
-    m_matchmakingRecovery = std::make_shared<MatchmakingRecovery>(reinterpret_cast<void*>(m_addresses.RunMatchmakingState.Value));
 
     m_mods = { m_menuFont, fps, performance, flags, fov, networkLag, console, interpolation, upscaling, graphics, m_watermark };
     for (auto& mod : m_mods)
