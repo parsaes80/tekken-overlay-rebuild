@@ -43,7 +43,7 @@ struct Game {
         Nodes[2].Left = &Nodes[1], Nodes[2].Right = &Nodes[3];
         Nodes[8].Left = &Nodes[6], Nodes[8].Right = &Nodes[9];
         Nodes[9].Right = &Nodes[10];
-        Machine = { &Head, 11, 0, false };
+        Machine = { &Head, 11, {}, 0, false };
     }
 
     // What the game does every step.

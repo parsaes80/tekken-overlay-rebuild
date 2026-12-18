@@ -20,7 +20,8 @@ struct MatchmakingNode { // std::map<int, MatchmakingState*> of the MSVC runtime
 struct MatchmakingMachine {
     MatchmakingNode* Head;
     size_t Count;
-    int Current; // the state whose enter function has run
+    void* Events[3]; // std::vector of events queued for the current state
+    int Current;     // the state whose enter function has run
     bool HasCurrent;
 };
 

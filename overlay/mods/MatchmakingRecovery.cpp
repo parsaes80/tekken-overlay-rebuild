@@ -10,7 +10,7 @@ namespace overlay {
 
 static_assert(offsetof(MatchmakingState, Done) == 0x8 && offsetof(MatchmakingNode, IsNil) == 0x19
               && offsetof(MatchmakingNode, Id) == 0x20 && offsetof(MatchmakingNode, State) == 0x28
-              && offsetof(MatchmakingMachine, Current) == 0x10 && offsetof(MatchmakingMachine, HasCurrent) == 0x14);
+              && offsetof(MatchmakingMachine, Current) == 0x28 && offsetof(MatchmakingMachine, HasCurrent) == 0x2c);
 
 constexpr auto TearDownTimeout = std::chrono::seconds(8); // it takes well under 3 s when it works
 constexpr size_t UpdateSlot = 2;
