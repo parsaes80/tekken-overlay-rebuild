@@ -7,9 +7,11 @@
 #include <cstdio>
 #include <sstream>
 
+#include "core/Diagnostics.h"
 #include "core/Log.h"
 #include "core/Memory.h"
 #include "core/SettingsFile.h"
+#include "game/RenderWatch.h"
 
 namespace overlay {
 
@@ -166,6 +168,8 @@ void GraphicsSettings::ApplyAll()
     const int giMethod = m_globalIlluminationMethod, reflectionMethod = m_reflectionMethod;
     m_gameThread.Run([giMethod, reflectionMethod] {
         for (void* volume : ObjectsOf("PostProcessVolume")) {
+            if (Diagnostics::RenderLogging())
+                LOG_F(INFO, "[render-diag] fight start, before the overlay: volume %s", RenderWatch::DescribeVolume(volume).c_str());
             Field<uint8_t>(volume, PPVOverrideGIMethod) &= ~0x10;
             Field<uint8_t>(volume, PPVOverrideReflectionMethod) &= ~0x04;
         }
@@ -174,6 +178,11 @@ void GraphicsSettings::ApplyAll()
     });
 
     SetPostProcessingVolumesEnabled(!m_disablePostProcessingVolumes);
+    if (Diagnostics::RenderLogging())
+        m_gameThread.Run([] {
+            for (void* volume : ObjectsOf("PostProcessVolume"))
+                LOG_F(INFO, "[render-diag] fight start, after the overlay: volume %s", RenderWatch::DescribeVolume(volume).c_str());
+        });
     ApplyConsoleConfig();
 }
 

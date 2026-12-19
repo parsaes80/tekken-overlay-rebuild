@@ -91,6 +91,7 @@ Overlay::~Overlay()
     m_windowHook.reset();
     m_gpuProfiler.reset();
     m_netDiagnostics.reset();
+    m_renderWatch.reset();
     m_mods.clear();
     m_updater.reset();
     m_fsrUpscaler.reset();
@@ -148,6 +149,7 @@ void Overlay::CreateMods()
                                                            reinterpret_cast<void*>(m_addresses.StaticLoadObject.Value));
     auto fov = std::make_shared<FovChanger>(*m_gameThread,
                                             reinterpret_cast<void*>(m_addresses.CalculateProjectionMatrixGivenView.Value));
+    auto glassFix = std::make_shared<GlassFix>(*m_gameplay);
     auto networkLag = std::make_shared<NetworkLag>(reinterpret_cast<void*>(m_addresses.InputLagGetter.Value));
     auto console = std::make_shared<Console>(*m_gameThread);
     auto interpolation = std::make_shared<Interpolation>(
@@ -158,14 +160,17 @@ void Overlay::CreateMods()
     const std::wstring& overlayDirectory = Paths::OverlayDirectory();
     m_updater = std::make_shared<Updater>(overlayDirectory.substr(0, overlayDirectory.find_last_of(L"\\/")));
 
-    m_mods = { m_menuFont, fps, performance, flags, fov, networkLag, console, interpolation, upscaling, graphics, m_watermark, m_updater };
+    if (Diagnostics::RenderLogging())
+        m_renderWatch = std::make_shared<RenderWatch>(*m_gameThread); // before the mods change anything
+    m_mods = { m_menuFont, fps, performance, flags, fov, networkLag, console, interpolation, upscaling, graphics, glassFix,
+               m_watermark, m_updater };
     for (auto& mod : m_mods)
         mod->Load(m_settings->Section(mod->SettingsKey()));
     m_updater->Start();
 
     // The original has exactly two pages (CreateMods lambda_5 / lambda_6).
     Pages pages { fps.get(), interpolation.get(), fov.get(), m_menuFont.get(), graphics.get(),
-                        performance.get(), flags.get(), networkLag.get(), console.get(), m_updater.get() };
+                        performance.get(), glassFix.get(), flags.get(), networkLag.get(), console.get(), m_updater.get() };
     if (Diagnostics::IsEnabled()) {
         m_gpuProfiler = std::make_shared<GpuProfiler>();
         m_d3d12->BeforePresent.Connect([this] { m_gpuProfiler->OnPresent(m_d3d12->Device(), m_d3d12->Queue()); });

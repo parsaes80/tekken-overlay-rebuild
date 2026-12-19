@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "render/Fsr2Types.h"
+#include "render/InputClamp.h"
 
 struct ID3D12GraphicsCommandList;
 struct ID3D12QueryHeap;
@@ -28,6 +29,7 @@ public:
     void SetEnabled(bool enabled) { m_enabled = enabled; }
     void SetRatio(float ratio) { m_ratio = ratio; }             // display size / render size, 1 = native AA
     void SetSharpness(float sharpness) { m_sharpness = sharpness; } // 0..1, 0 = no sharpening pass
+    void SetClampInput(bool clamp);                               // see InputClamp
     std::string Status(); // one line for the menu
     int RunningMajorVersion() const { return m_majorVersion; } // 4, 3, ...; 0 until it has run
     static int MajorVersion(const std::string& name);          // of "4.1.2" or "FSR 4.1.2 *"
@@ -60,11 +62,14 @@ private:
     std::atomic<std::chrono::steady_clock::rep> m_lastCall { 0 };
     std::atomic<int> m_majorVersion { 0 };
     std::atomic<float> m_ratio { 1.0f }, m_sharpness { 0.0f };
+    std::atomic<bool> m_clampInput { false };
 
     std::mutex m_mutex; // everything below: the game's render threads and the menu
     std::vector<Context> m_contexts;
     std::vector<Retired> m_retired; // destroyed once the GPU can't be using them any more
     uint64_t m_frame = 0;
+    InputClamp m_clamp;
+    bool m_clampStateLogged = false;
     struct {
         ID3D12QueryHeap* Heap = nullptr;
         ID3D12Resource* Readback = nullptr;

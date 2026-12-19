@@ -90,6 +90,8 @@ void Upscaling::Load(const YAML::Node& section)
     m_qualityMenu.SetSelected(Get(section, "Quality", 0));
     m_sharpness = std::clamp(Get(section, "Sharpness", 0.0f), 0.0f, 1.0f);
     m_upscaler->SetSharpness(m_sharpness);
+    m_clampInput = Get(section, "ClampInput", false); // settings file only: see InputClamp
+    m_upscaler->SetClampInput(m_clampInput);
     ApplyRatio();
     m_upscaler->SetEnabled(m_enabled && !m_useDlss);
 }
@@ -99,6 +101,7 @@ void Upscaling::Save(YAML::Node section) const
     section["Enabled"] = m_enabled.load();
     section["Quality"] = m_qualityMenu.Selected();
     section["Sharpness"] = m_sharpness;
+    section["ClampInput"] = m_clampInput;
 }
 
 void Upscaling::SetEnabled(bool enabled)

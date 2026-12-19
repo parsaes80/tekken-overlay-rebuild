@@ -11,6 +11,7 @@
 #include "game/Gameplay.h"
 #include "game/GameThread.h"
 #include "game/NetDiagnostics.h"
+#include "game/RenderWatch.h"
 #include "menu/Menu.h"
 #include "mods/MenuFont.h"
 #include "mods/Mod.h"
@@ -43,6 +44,7 @@ private:
     std::shared_ptr<Gameplay> m_gameplay;
     std::shared_ptr<FsrUpscaler> m_fsrUpscaler;
     std::shared_ptr<NetDiagnostics> m_netDiagnostics; // not created; see Overlay.cpp
+    std::shared_ptr<RenderWatch> m_renderWatch;       // only with render-diag
     std::shared_ptr<GpuProfiler> m_gpuProfiler;
     std::shared_ptr<D3D12Hook> m_d3d12;
     std::shared_ptr<WindowHook> m_windowHook;

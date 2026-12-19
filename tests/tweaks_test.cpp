@@ -1,5 +1,7 @@
 // Lights, default materials, effects and FOV against a small fake Unreal: objects, names, reflection, ProcessEvent.
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -18,6 +20,7 @@
 #include "game/ObjectScanner.h"
 #include "game/Unreal.h"
 #include "mods/FovChanger.h"
+#include "mods/GlassFix.h"
 #include "mods/GraphicsSettings.h"
 #include "mods/Lights.h"
 #include "mods/PerformanceTweaks.h"
@@ -207,6 +210,18 @@ static void Frames(int count)
 int main()
 {
     Paths::Initialize(GetModuleHandleA(nullptr));
+
+    {
+        const auto max3 = [](const unreal::FLinearColor& c) { return std::max({ c.R, c.G, c.B }); };
+        const unreal::FLinearColor white = GlassFix::SafeTint({ 20, 20, 20, 1 });
+        const unreal::FLinearColor blue = GlassFix::SafeTint({ 2.22396f, 2.43663f, 3.5f, 1 });
+        const unreal::FLinearColor dim = GlassFix::SafeTint({ 0.5f, 0.25f, 0.75f, 1 });
+        Check(max3(white) < 1.0f && max3(blue) < 1.0f, "glass tints above 1 end up below 1");
+        Check(white.R == white.G && white.G == white.B, "a grey tint stays grey");
+        Check(blue.R < blue.G && blue.G < blue.B && std::abs(blue.R / blue.B - 2.22396f / 3.5f) < 1e-4f,
+              "a coloured tint keeps its hue");
+        Check(dim.R == 0.5f && dim.G == 0.25f && dim.B == 0.75f, "tints at or below 1 are left alone");
+    }
     g_vtable[O::ProcessEventIndex] = reinterpret_cast<void*>(&ProcessEvent);
     Field<void*>(g_objectArray, O::ObjectsChunks) = g_chunks;
     Field<uint32_t>(g_objectArray, O::NumChunks) = 1;

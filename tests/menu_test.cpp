@@ -119,11 +119,12 @@ int main()
     MenuFont font;
     ShowFlags flags(gameThread, nullptr, 0, 0);
     PerformanceTweaks performance(gameThread, gameplay, flags, nullptr);
+    GlassFix glassFix(gameplay);
     FovChanger fov(gameThread, reinterpret_cast<void*>(&StubProjection));
     NetworkLag lag(nullptr);
     Console console(gameThread);
     Interpolation interpolation(gameThread, gameplay, nullptr, nullptr, nullptr);
-    Pages pages { &fps, &interpolation, &fov, &font, &graphics, &performance, &flags, &lag, &console };
+    Pages pages { &fps, &interpolation, &fov, &font, &graphics, &performance, &glassFix, &flags, &lag, &console };
 
     for (float x : { 30.0f, 60.0f, 120.0f, 250.0f }) {
         Check(FindDuplicates([&] { DrawDisplaySettingsPage(pages); }, x).empty(), "no duplicate IDs on Display Settings");

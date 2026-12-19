@@ -90,6 +90,7 @@ EngineGlobals& Globals();
 
 void* GetEngine();
 std::string GetName(const UObject* object);   // FName text, e.g. "Default__GameplayStatics"
+std::string NameToText(const void* name);     // an FName stored anywhere
 bool IsA(const UObject* object, const UClass* cls);
 UClass* FindClass(const std::string& name, bool warnIfMissing = true); // cached by index + FName
 // Direct GObjects access: slot count and the object in a slot (null if empty or out of range).

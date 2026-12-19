@@ -56,6 +56,9 @@ private:
     std::chrono::steady_clock::time_point m_start;
 };
 void LogIfDue(); // call once per rendered frame
+
+// A file named "render-diag" next to the DLL logs render settings, post-process volumes and materials that can overflow.
+bool RenderLogging();
 void LogHookBytes(const char* name, const void* function);
 
 } // namespace overlay::Diagnostics

@@ -34,7 +34,9 @@ const overlay_sources = [_][]const u8{
     "game/GameAddresses.cpp",
     "game/Gameplay.cpp",
     "game/GameThread.cpp",
+    "game/Materials.cpp",
     "game/NetDiagnostics.cpp",
+    "game/RenderWatch.cpp",
     "game/ObjectScanner.cpp",
     "game/Unreal.cpp",
     "menu/Menu.cpp",
@@ -44,6 +46,7 @@ const overlay_sources = [_][]const u8{
     "mods/Dlss.cpp",
     "mods/FovChanger.cpp",
     "mods/FpsUnlocker.cpp",
+    "mods/GlassFix.cpp",
     "mods/GraphicsSettings.cpp",
     "mods/HudHider.cpp",
     "mods/Interpolation.cpp",
@@ -58,6 +61,7 @@ const overlay_sources = [_][]const u8{
     "Overlay.cpp",
     "render/D3D12Hook.cpp",
     "render/FsrUpscaler.cpp",
+    "render/InputClamp.cpp",
     "render/GpuProfiler.cpp",
     "render/WindowHook.cpp",
     "update/Client.cpp",
@@ -233,7 +237,7 @@ pub fn build(b: *std.Build) void {
     // ---- tests: zig build test ----------------------------------------------------------------
     const test_step = b.step("test", "Build and run the scanner, math, frame pacer and proxy tests (via Wine off Windows)");
     const host_is_windows = b.graph.host.result.os.tag == .windows;
-    for ([_][]const u8{ "scanner_test", "transform_math_test", "frame_pacer_test", "interpolation_test", "show_flags_test", "fsr_upscaler_test", "gpu_profiler_test", "menu_test", "tweaks_test", "net_diagnostics_test", "d3d12_hook_test", "update_test" }) |name| {
+    for ([_][]const u8{ "scanner_test", "transform_math_test", "frame_pacer_test", "interpolation_test", "show_flags_test", "fsr_upscaler_test", "gpu_profiler_test", "menu_test", "tweaks_test", "net_diagnostics_test", "d3d12_hook_test", "update_test", "input_clamp_test" }) |name| {
         const m = ctx.module();
         m.addCSourceFiles(.{ .root = b.path("tests"), .files = &.{b.fmt("{s}.cpp", .{name})}, .flags = &project_cxx_flags });
         m.addIncludePath(b.path("overlay"));
