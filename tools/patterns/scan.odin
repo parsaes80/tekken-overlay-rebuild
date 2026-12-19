@@ -16,19 +16,15 @@ compile :: proc(text: string) -> (pattern: Pattern, ok: bool) {
         if pair=="??" {
             append(&patternResult.bytes, 0x00)
             append(&patternResult.mask, false)
-            fmt.printf("?? ")
         }
         else{
             num1 :u8= pair[0] >= 'A' ? pair[0] - 'A' + 10 : pair[0] - '0'
             num2 :u8= pair[1] >= 'A' ? pair[1] - 'A' + 10 : pair[1] - '0'
             num := num1<<4 + num2
-            fmt.printf("%02x ",num)
             append(&patternResult.bytes, num)
             append(&patternResult.mask, true)
         }
     }
-    fmt.println("")
-    fmt.println(text)
 	return patternResult , true
 }
 

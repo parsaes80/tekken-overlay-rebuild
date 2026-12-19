@@ -12,19 +12,19 @@ Entry :: struct {
 
 main :: proc() {
 	if len(os.args) != 3 || os.args[1] != "check" {
-		fmt.eprintln("WRONG INPUTS")
+		fmt.eprintln("WRONG INPUTS IDIOT 🫵😂")
 		os.exit(2)
 	}
     list_path := #directory + "../../overlay/game/GameAddresses.cpp"   // absolute; works from any working directory
     list_data, err := os.read_entire_file(list_path, context.allocator)
 	entries, parsed := parse_addresses(auto_cast list_data)
 	if !parsed || len(entries) == 0 {
-		fmt.eprintln("can't parse the patterns in GameAddresses.cpp")
+		fmt.eprintln("can't parse the patterns in GameAddresses.cpp :(")
 		os.exit(2)
 	}
 	image, ok := load_image(os.args[2])
 	if !ok {
-		fmt.eprintln("not a 64-bit Windows exe:", os.args[2])
+		fmt.eprintln("not a 64-bit Windows exe 💀:", os.args[2])
 		os.exit(2)
 	}
 	fmt.printfln("build %v, image size %#x", image.timestamp, len(image.bytes))
