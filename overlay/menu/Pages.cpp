@@ -18,7 +18,6 @@ void DrawDisplaySettingsPage(const Pages& pages)
     pages.menuFont->DrawSettings();
     EndGroupPanel();
     pages.graphics->DrawSettings();
-    pages.glassFix->DrawSettings();
     EndGroupPanel();
 
     BeginGroupPanel("Performance Tweaks");

@@ -199,12 +199,24 @@ void GraphicsSettings::ApplyConsoleConfig()
     }
 }
 
+// Only the volumes this turned off are turned back on: the game keeps some off itself (accessibility, other floors).
 void GraphicsSettings::SetPostProcessingVolumesEnabled(bool enabled)
 {
-    m_gameThread.Run([enabled] {
+    m_gameThread.Run([this, enabled] {
+        if (enabled) {
+            for (const DisabledVolume& v : m_disabledVolumes)
+                if (unreal::IsAlive(v.Volume, v.Index))
+                    Field<uint8_t>(v.Volume, PostProcessVolumeEnabled) |= 1;
+            m_disabledVolumes.clear();
+            return;
+        }
+        std::erase_if(m_disabledVolumes, [](const DisabledVolume& v) { return !unreal::IsAlive(v.Volume, v.Index); });
         for (void* volume : ObjectsOf("PostProcessVolume")) {
             uint8_t& flags = Field<uint8_t>(volume, PostProcessVolumeEnabled);
-            flags = enabled ? (flags | 1) : (flags & ~1);
+            if (flags & 1) {
+                flags &= ~1;
+                m_disabledVolumes.push_back({ volume, Field<uint32_t>(volume, unreal::Offsets::InternalIndex) });
+            }
         }
     });
 }

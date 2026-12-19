@@ -527,6 +527,22 @@ int main()
         method = 3;
         fight("{UseGameAA: true}");
         Check(method == 3, "after that the game decides");
+
+        // Post-process volumes: bit 0 of +0x9CC is bEnabled.
+        auto* volumeClass = NewClass("PostProcessVolume", actor);
+        auto* sky = NewObject("Volume_Sky", volumeClass);
+        auto* accessibility = NewObject("BP_PolarisPostAccessibility_C_1", volumeClass);
+        auto* floor = NewObject("Volume_Floor", volumeClass);
+        Field<uint8_t>(sky, 0x9CC) = Field<uint8_t>(floor, 0x9CC) = 0x03;
+        Field<uint8_t>(accessibility, 0x9CC) = 0x02;
+        const auto enabled = [](void* v) { return Field<uint8_t>(v, 0x9CC) & 1; };
+        fight("{UseGameAA: true}");
+        Check(enabled(sky) && enabled(floor) && !enabled(accessibility), "volumes the game turned off stay off");
+        fight("{UseGameAA: true, ShouldDisablePostProcessingVolumes: true}");
+        Check(!enabled(sky) && !enabled(floor) && !enabled(accessibility), "the option turns every volume off");
+        Check(Field<uint8_t>(sky, 0x9CC) == 0x02, "and leaves the other bits alone");
+        fight("{UseGameAA: true}");
+        Check(enabled(sky) && enabled(floor) && !enabled(accessibility), "turning it off restores only the volumes it turned off");
     }
 
     std::puts(g_failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED");

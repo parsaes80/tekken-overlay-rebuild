@@ -5,7 +5,6 @@
 
 #include "mods/Console.h"
 #include "mods/FovChanger.h"
-#include "mods/GlassFix.h"
 #include "mods/FpsUnlocker.h"
 #include "mods/GraphicsSettings.h"
 #include "mods/Interpolation.h"
@@ -24,7 +23,6 @@ struct Pages {
     MenuFont* menuFont;
     GraphicsSettings* graphics;
     PerformanceTweaks* performance;
-    GlassFix* glassFix;
     ShowFlags* showFlags;
     NetworkLag* networkLag;
     Console* console;

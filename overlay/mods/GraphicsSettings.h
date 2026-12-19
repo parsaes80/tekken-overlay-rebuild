@@ -50,6 +50,11 @@ private:
     unreal::FLinearColor m_lightColor;
     std::string m_consoleConfig;
     bool m_disablePostProcessingVolumes = false;
+    struct DisabledVolume {
+        void* Volume;
+        uint32_t Index; // GObjects slot, to tell whether it still exists
+    };
+    std::vector<DisabledVolume> m_disabledVolumes; // game thread
     bool m_disableBakedInLighting = false;
     bool m_disableCharacterLights = false;
     bool m_applyCustomCharacterLightingColor = false;
