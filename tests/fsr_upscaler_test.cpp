@@ -255,6 +255,30 @@ int main(int argc, char** argv)
         for (int i = 0; i < 40; ++i)
             dispatch(&game, &native.Desc), Flush();
         Check(MeanError(native, 1280, 720) < 0.05 && g_originalDispatches == 2, "re-created contexts work and old ones are freed");
+        // The game's case: R11G11B10 color near native size, 2560x1440 output.
+        int big = 0;
+        fsr2::ContextDescription bigDescription = description;
+        bigDescription.MaxRenderSize = bigDescription.DisplaySize = { 2560, 1440 };
+        create(&big, &bigDescription);
+        Inputs game = MakeInputs(2548, 1433, 2560, 1440);
+        game.Color = Texture(2548, 1433, DXGI_FORMAT_R11G11B10_FLOAT, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        game.Desc.Color.Handle = game.Color;
+        game.Output = Texture(2560, 1440, DXGI_FORMAT_R11G11B10_FLOAT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        game.Desc.Output.Handle = game.Output;
+        auto msPerFrame = [&](bool clamp) {
+            upscaler.SetClampInput(clamp);
+            for (int i = 0; i < 5; ++i)
+                dispatch(&big, &game.Desc), Flush();
+            const ULONGLONG start = GetTickCount64();
+            for (int i = 0; i < 30; ++i)
+                dispatch(&big, &game.Desc), Flush();
+            return double(GetTickCount64() - start) / 30;
+        };
+        const double without = msPerFrame(false), with = msPerFrame(true);
+        std::printf("2548x1433 R11G11B10 -> 2560x1440: %.1f ms a frame without the clamp, %.1f ms with it\n", without, with);
+        Check(g_originalDispatches == 2 && with < without + 3, "the input clamp costs little");
+        destroy(&big);
+
         Check(g_device->GetDeviceRemovedReason() == S_OK, "the GPU device is still healthy");
         upscaler.SetEnabled(false);
         dispatch(&game, &native.Desc);

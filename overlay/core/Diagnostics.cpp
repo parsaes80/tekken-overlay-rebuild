@@ -19,6 +19,18 @@ bool IsEnabled()
     return enabled;
 }
 
+bool RenderLogging()
+{
+    static const bool on = [] {
+        std::error_code error;
+        const bool exists = std::filesystem::exists(std::filesystem::path(Paths::OverlayDirectory()) / L"render-diag", error);
+        if (exists)
+            LOG_F(INFO, "[render-diag] on");
+        return exists;
+    }();
+    return on;
+}
+
 FpsCounters& Fps()
 {
     static FpsCounters counters;

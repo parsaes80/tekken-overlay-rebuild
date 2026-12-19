@@ -77,6 +77,11 @@ static std::string NameToString(const void* name)
     return result;
 }
 
+std::string NameToText(const void* name)
+{
+    return NameToString(name);
+}
+
 std::string GetName(const UObject* object)
 {
     return object ? NameToString(reinterpret_cast<const uint8_t*>(object) + NamePrivate) : std::string();

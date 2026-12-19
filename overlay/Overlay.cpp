@@ -91,6 +91,8 @@ Overlay::~Overlay()
     m_windowHook.reset();
     m_gpuProfiler.reset();
     m_netDiagnostics.reset();
+    m_renderWatch.reset();
+    m_glassFix.reset();
     m_mods.clear();
     m_updater.reset();
     m_fsrUpscaler.reset();
@@ -148,6 +150,7 @@ void Overlay::CreateMods()
                                                            reinterpret_cast<void*>(m_addresses.StaticLoadObject.Value));
     auto fov = std::make_shared<FovChanger>(*m_gameThread,
                                             reinterpret_cast<void*>(m_addresses.CalculateProjectionMatrixGivenView.Value));
+    m_glassFix = std::make_shared<GlassFix>(*m_gameplay);
     auto networkLag = std::make_shared<NetworkLag>(reinterpret_cast<void*>(m_addresses.InputLagGetter.Value));
     auto console = std::make_shared<Console>(*m_gameThread);
     auto interpolation = std::make_shared<Interpolation>(
@@ -158,6 +161,8 @@ void Overlay::CreateMods()
     const std::wstring& overlayDirectory = Paths::OverlayDirectory();
     m_updater = std::make_shared<Updater>(overlayDirectory.substr(0, overlayDirectory.find_last_of(L"\\/")));
 
+    if (Diagnostics::RenderLogging())
+        m_renderWatch = std::make_shared<RenderWatch>(*m_gameThread); // before the mods change anything
     m_mods = { m_menuFont, fps, performance, flags, fov, networkLag, console, interpolation, upscaling, graphics, m_watermark, m_updater };
     for (auto& mod : m_mods)
         mod->Load(m_settings->Section(mod->SettingsKey()));

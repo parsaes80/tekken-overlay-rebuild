@@ -164,6 +164,23 @@ bool FsrUpscaler::LoadDll()
     return true;
 }
 
+void FsrUpscaler::SetClampInput(bool clamp)
+{
+    if (m_clampInput.exchange(clamp) != clamp)
+        LOG_F(INFO, "FSR: input clamp %s", clamp ? "on" : "off");
+}
+
+// [fps-diag] only: what blocks the render thread for long.
+static void LogIfSlow(const char* what, std::chrono::steady_clock::time_point start)
+{
+    static int logged = 0;
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    if (ms > 50.0 && logged < 40 && Diagnostics::IsEnabled()) {
+        ++logged;
+        LOG_F(WARNING, "[fps-diag] %s took %.0f ms on the CPU", what, ms);
+    }
+}
+
 void FsrUpscaler::OnCreate(void* game, const fsr2::ContextDescription& description)
 {
     std::lock_guard lock(m_mutex);
@@ -310,6 +327,7 @@ bool FsrUpscaler::OnDispatch(void* game, const fsr2::DispatchDescription& d)
         g_ffx.Destroy(&r.Ffx, nullptr);
         return true;
     });
+    m_clamp.EndFrame(m_frame);
 
     auto it = std::find_if(m_contexts.begin(), m_contexts.end(), [&](const Context& c) { return c.Game == game; });
     if (it == m_contexts.end()) {
@@ -334,10 +352,23 @@ bool FsrUpscaler::OnDispatch(void* game, const fsr2::DispatchDescription& d)
         return false;
     }
 
+    auto* list = static_cast<ID3D12GraphicsCommandList*>(d.CommandList);
+    BeginTimer(list);
     ffxDispatchDescUpscale out {};
     out.header.type = FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
     out.commandList = d.CommandList;
     out.color = ToFfx(d.Color);
+    if (m_clampInput && d.Color.State == 2 /*compute read*/) {
+        const auto start = std::chrono::steady_clock::now();
+        ID3D12Resource* clamped = m_clamp.Record(list, static_cast<ID3D12Resource*>(d.Color.Handle), d.RenderSize.Width,
+                                                 d.RenderSize.Height);
+        LogIfSlow("the input clamp", start);
+        if (clamped)
+            out.color = ffxApiGetResourceDX12(clamped, FFX_API_RESOURCE_STATE_COMPUTE_READ);
+    } else if (m_clampInput && !m_clampStateLogged) {
+        LOG_F(WARNING, "FSR: color is in state %u, so the input clamp can't read it", d.Color.State);
+        m_clampStateLogged = true;
+    }
     out.depth = ToFfx(d.Depth);
     out.motionVectors = ToFfx(d.MotionVectors);
     out.exposure = ToFfx(d.Exposure);
@@ -364,9 +395,9 @@ bool FsrUpscaler::OnDispatch(void* game, const fsr2::DispatchDescription& d)
               d.RenderSize.Width, d.RenderSize.Height, d.JitterX, d.JitterY, d.MotionVectorScaleX, d.MotionVectorScaleY,
               d.FrameTimeDelta, d.PreExposure, d.CameraNear, d.CameraFar, d.CameraFovVertical, d.ViewSpaceToMeters,
               d.Exposure.Handle, d.Reactive.Handle, d.Transparency.Handle);
-    auto* list = static_cast<ID3D12GraphicsCommandList*>(d.CommandList);
-    BeginTimer(list);
+    const auto dispatchStart = std::chrono::steady_clock::now();
     const auto result = g_ffx.Dispatch(&context.Ffx, &out.header);
+    LogIfSlow(created ? "FSR's first dispatch" : "FSR's dispatch", dispatchStart);
     EndTimer(list);
     if (result != FFX_API_RETURN_OK) {
         context.Failed = true;

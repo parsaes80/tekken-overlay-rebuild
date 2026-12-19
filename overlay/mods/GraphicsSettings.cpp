@@ -7,9 +7,11 @@
 #include <cstdio>
 #include <sstream>
 
+#include "core/Diagnostics.h"
 #include "core/Log.h"
 #include "core/Memory.h"
 #include "core/SettingsFile.h"
+#include "game/RenderWatch.h"
 
 namespace overlay {
 
@@ -166,6 +168,8 @@ void GraphicsSettings::ApplyAll()
     const int giMethod = m_globalIlluminationMethod, reflectionMethod = m_reflectionMethod;
     m_gameThread.Run([giMethod, reflectionMethod] {
         for (void* volume : ObjectsOf("PostProcessVolume")) {
+            if (Diagnostics::RenderLogging())
+                LOG_F(INFO, "[render-diag] fight start, before the overlay: volume %s", RenderWatch::DescribeVolume(volume).c_str());
             Field<uint8_t>(volume, PPVOverrideGIMethod) &= ~0x10;
             Field<uint8_t>(volume, PPVOverrideReflectionMethod) &= ~0x04;
         }
@@ -174,6 +178,11 @@ void GraphicsSettings::ApplyAll()
     });
 
     SetPostProcessingVolumesEnabled(!m_disablePostProcessingVolumes);
+    if (Diagnostics::RenderLogging())
+        m_gameThread.Run([] {
+            for (void* volume : ObjectsOf("PostProcessVolume"))
+                LOG_F(INFO, "[render-diag] fight start, after the overlay: volume %s", RenderWatch::DescribeVolume(volume).c_str());
+        });
     ApplyConsoleConfig();
 }
 
@@ -190,12 +199,24 @@ void GraphicsSettings::ApplyConsoleConfig()
     }
 }
 
+// Only the volumes this turned off are turned back on: the game keeps some off itself (accessibility, other floors).
 void GraphicsSettings::SetPostProcessingVolumesEnabled(bool enabled)
 {
-    m_gameThread.Run([enabled] {
+    m_gameThread.Run([this, enabled] {
+        if (enabled) {
+            for (const DisabledVolume& v : m_disabledVolumes)
+                if (unreal::IsAlive(v.Volume, v.Index))
+                    Field<uint8_t>(v.Volume, PostProcessVolumeEnabled) |= 1;
+            m_disabledVolumes.clear();
+            return;
+        }
+        std::erase_if(m_disabledVolumes, [](const DisabledVolume& v) { return !unreal::IsAlive(v.Volume, v.Index); });
         for (void* volume : ObjectsOf("PostProcessVolume")) {
             uint8_t& flags = Field<uint8_t>(volume, PostProcessVolumeEnabled);
-            flags = enabled ? (flags | 1) : (flags & ~1);
+            if (flags & 1) {
+                flags &= ~1;
+                m_disabledVolumes.push_back({ volume, Field<uint32_t>(volume, unreal::Offsets::InternalIndex) });
+            }
         }
     });
 }

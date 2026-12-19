@@ -53,6 +53,7 @@ private:
     std::atomic<size_t> m_nativeStep { 0 };
     std::atomic<bool> m_enabled { false };
     float m_sharpness = 0.0f;
+    bool m_clampInput = false;
 };
 
 } // namespace overlay
