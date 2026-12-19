@@ -53,8 +53,8 @@ flags that were turned off are kept.
 
 1. Get the files: download and extract the zip from
    [Releases](https://github.com/parsaes80/tekken-overlay-rebuild/releases), or [build it](#building).
-2. From the `bin` folder, copy `dwmapi.dll` and the `TekkenOverlay` folder into the game's exe folder,
-   `TEKKEN 8/Polaris/Binaries/Win64/` (next to `Polaris-Win64-Shipping.exe`).
+2. Copy `dwmapi.dll` and the `TekkenOverlay` folder (from the zip, or from `zig-out/bin` if you built it) into
+   the game's exe folder, `TEKKEN 8/Polaris/Binaries/Win64/` (next to `Polaris-Win64-Shipping.exe`).
 3. **Linux / Proton / Steam Deck only:** add this to the game's Steam launch options, so Wine uses this
    `dwmapi.dll` instead of its built-in one. Windows needs no launch options.
    ```
