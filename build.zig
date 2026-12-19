@@ -6,9 +6,14 @@
 //   zig build test                     -> unit and proxy tests (through Wine when not on Windows)
 //   zig build preview [-Dpreview-settings=<yaml>]  -> zig-out/preview/preview-*.png (Linux + Wine)
 //   zig build -Doptimize=debug         (default fast)
+//   zig build -Dversion=1.3 -Dupdate-url=http://127.0.0.1:8765   updater test build (see docs/codebase.md)
 //
 // There is no globbing: when adding a .cpp file to overlay, add it to `overlay_sources` below.
 const std = @import("std");
+
+// The version of this build. Bump it for every release: the updater offers a release only when update.txt
+// names a higher version, and tools/make_update.py reads it back from the DLL.
+const overlay_version = "1.2";
 
 const yaml_cpp_sources = [_][]const u8{
     "binary.cpp",      "convert.cpp",     "depthguard.cpp",      "directives.cpp",  "emit.cpp",
@@ -47,6 +52,7 @@ const overlay_sources = [_][]const u8{
     "mods/NetworkLag.cpp",
     "mods/PerformanceTweaks.cpp",
     "mods/ShowFlags.cpp",
+    "mods/Updater.cpp",
     "mods/Upscaling.cpp",
     "mods/Watermark.cpp",
     "Overlay.cpp",
@@ -54,6 +60,9 @@ const overlay_sources = [_][]const u8{
     "render/FsrUpscaler.cpp",
     "render/GpuProfiler.cpp",
     "render/WindowHook.cpp",
+    "update/Client.cpp",
+    "update/Http.cpp",
+    "update/Manifest.cpp",
 };
 
 const common_defines = [_][]const u8{ "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX" };
@@ -163,11 +172,17 @@ pub fn build(b: *std.Build) void {
     // ---- overlay_core: all of overlay except DllMain (shared by the DLL, tests, preview) --
     const core = ctx.staticLibrary("overlay_core", "overlay", &overlay_sources, &project_cxx_flags);
     core.root_module.addIncludePath(b.path("overlay"));
+    // For testing the updater against a local server; releases use overlay_version and GitHub.
+    const version = b.option([]const u8, "version", "Overrides overlay_version (updater tests only)") orelse overlay_version;
+    core.root_module.addCMacro("OVERLAY_VERSION", b.fmt("\"{s}\"", .{version}));
+    if (b.option([]const u8, "update-url", "Releases URL the updater reads instead of GitHub's (updater tests only)")) |url|
+        core.root_module.addCMacro("OVERLAY_UPDATE_URL", b.fmt("\"{s}\"", .{url}));
     ctx.addThirdPartyIncludes(core.root_module);
 
     const linkCore = struct {
         fn f(m: *std.Build.Module, libs: []const *std.Build.Step.Compile) void {
             for (libs) |lib| m.linkLibrary(lib);
+            for ([_][]const u8{ "bcrypt", "winhttp", "shell32", "ole32" }) |lib| m.linkSystemLibrary(lib, .{});
         }
     }.f;
     const core_libs = [_]*std.Build.Step.Compile{ core, imgui, minhook, yaml_cpp, loguru };
@@ -199,7 +214,7 @@ pub fn build(b: *std.Build) void {
 
     // ---- dwmapi.dll: proxy that loads the overlay without the injector ------------------------
     const proxy_module = ctx.module();
-    proxy_module.addCSourceFiles(.{ .root = b.path("proxy"), .files = &.{"dwmapi_proxy.cpp"}, .flags = &project_cxx_flags });
+    proxy_module.addCSourceFiles(.{ .root = b.path("proxy"), .files = &.{ "dwmapi_proxy.cpp", "update.cpp" }, .flags = &project_cxx_flags });
     proxy_module.addObjectFile(b.path("proxy/dwmapi.def")); // dwmapi's export names and ordinals (tools/gen_dwmapi_proxy.py)
     const proxy = b.addLibrary(.{ .linkage = .dynamic, .name = "dwmapi", .root_module = proxy_module });
     b.getInstallStep().dependOn(&b.addInstallArtifact(proxy, .{ .implib_dir = .disabled, .pdb_dir = .disabled }).step);
@@ -218,10 +233,11 @@ pub fn build(b: *std.Build) void {
     // ---- tests: zig build test ----------------------------------------------------------------
     const test_step = b.step("test", "Build and run the scanner, math, frame pacer and proxy tests (via Wine off Windows)");
     const host_is_windows = b.graph.host.result.os.tag == .windows;
-    for ([_][]const u8{ "scanner_test", "transform_math_test", "frame_pacer_test", "interpolation_test", "show_flags_test", "fsr_upscaler_test", "gpu_profiler_test", "menu_test", "tweaks_test", "net_diagnostics_test", "d3d12_hook_test" }) |name| {
+    for ([_][]const u8{ "scanner_test", "transform_math_test", "frame_pacer_test", "interpolation_test", "show_flags_test", "fsr_upscaler_test", "gpu_profiler_test", "menu_test", "tweaks_test", "net_diagnostics_test", "d3d12_hook_test", "update_test" }) |name| {
         const m = ctx.module();
         m.addCSourceFiles(.{ .root = b.path("tests"), .files = &.{b.fmt("{s}.cpp", .{name})}, .flags = &project_cxx_flags });
         m.addIncludePath(b.path("overlay"));
+        m.addCMacro("OVERLAY_VERSION", "\"" ++ overlay_version ++ "\"");
         ctx.addThirdPartyIncludes(m);
         linkCore(m, &core_libs);
         if (std.mem.eql(u8, name, "d3d12_hook_test")) {
@@ -287,7 +303,7 @@ pub fn build(b: *std.Build) void {
         \\if [ -n "$3" ]; then cp "$3" "$2/preview-settings.yaml"; fi
         \\cd "$2"
         \\WINEDEBUG=-all wine "$exe" preview-settings.yaml preview
-        \\for page in display-settings misc engine-show-flags; do
+        \\for page in display-settings misc engine-show-flags update-notice; do
         \\  python3 -I "$py" "preview-$page.rgba" "preview-$page.png"
         \\done
         ,

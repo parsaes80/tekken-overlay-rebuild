@@ -36,6 +36,20 @@ and follow [Installing](#installing). There is no injector to run: the mod loads
 
 Tested on Windows and on Linux with Proton.
 
+### Updating
+
+From version 1.2 on, the mod updates itself. Version 1.1 and older have no updater, so install 1.2 by hand once.
+
+- When the game starts, the mod asks GitHub whether a newer version is out and shows a short notice if one is.
+  Nothing is downloaded until you click **Download and Install** in F1 → Misc → Updates.
+- Only the files that changed are downloaded, so the large FSR DLL is skipped unless AMD's file changed. The update
+  is installed the next time the game starts, before the mod loads.
+- Every update is signed. The mod refuses any file that doesn't match the signed list of files published with
+  the release.
+- The files it replaced are kept in `TekkenOverlay/update-previous/` until the next update. If the new version
+  doesn't load, they are put back automatically.
+- To stop the check, untick "Check for Updates When the Game Starts" and press Save.
+
 ### FSR 4 and DLSS
 
 The last entry of **Anti Aliasing Method** depends on the graphics card; the line below it shows what is running.
@@ -96,6 +110,8 @@ If anything fails, the game's own FSR 2 is used.
 **Misc**
 - **Network lag:** lock input delay to a fixed number of frames.
 - **Console:** brings back Unreal Engine's `~` console.
+- **Updates** *(new in this rebuild)*: checks for a newer version when the game starts and installs it when you ask;
+  see [Updating](#updating).
 - **Hide All HUD Elements** *(new in this rebuild)*: hides the fight HUD (health bars, timer, round counter,
   names, gauges), the ROUND / FIGHT / KO banners, button prompts, and practice and replay overlays. It only acts
   during fights, from a second after a fight starts; menus and loading screens are left alone.
@@ -164,10 +180,25 @@ zig build -Dinjector         # also build the original-style injector (not neede
 The build stops with an error if a submodule is not at its pinned commit; run
 `git submodule update --init --recursive` to fix it.
 
+### 3. Publish a release that installed copies update to
+
+The updater reads `update.txt` from the latest release on GitHub. `tools/make_update.py` writes and signs it. It
+needs Python's `cryptography` package.
+
+1. **Once:** run `python3 tools/make_update.py keygen .private/update-signing-key.pem` and put the public key it
+   prints into `overlay/update/PublicKey.h`. **Back up the private key.** If it is lost, installed copies can't be
+   updated any more; you would have to make a new key and have everyone reinstall by hand.
+2. Raise `overlay_version` in `build.zig`. Installed copies only update to a higher version.
+3. Run `zig build`, then `python3 tools/make_update.py sign .private/update-signing-key.pem zig-out/bin release-out`.
+   This signs every file in `zig-out/bin` and copies the files into `release-out` under their asset names.
+4. Create the GitHub release with tag `v<version>`. Upload the zip for manual installs, plus everything in
+   `release-out` (`update.txt` and the loose DLLs).
+
 ## Differences from the original
 
 - **Loads without an injector,** through the `dwmapi.dll` proxy.
-- **Added:** the precise frame limiter, Hide All HUD Elements, FSR 4 / DLSS and a "Game default" anti-aliasing choice.
+- **Added:** the precise frame limiter, Hide All HUD Elements, FSR 4 / DLSS, a "Game default" anti-aliasing choice and
+  the updater.
 - **Improved:**
   - Interpolation uses one timing value per frame, taken from the gameplay clock, for the camera, fighters and
     bones, and restarts after teleports and camera cuts.
@@ -195,11 +226,11 @@ The build stops with an error if a submodule is not at its pinned commit; run
 
 | path | contents |
 |---|---|
-| `proxy/` | `dwmapi.dll`: loads the overlay with the game and forwards calls to the system dwmapi |
-| `overlay/` | `Tekken8Overlay.dll`: the mods (`mods/`), game and Unreal access (`game/`), drawing (`render/`), the settings window (`menu/`), helpers (`core/`) |
+| `proxy/` | `dwmapi.dll`: installs a downloaded update, loads the overlay with the game and forwards calls to the system dwmapi |
+| `overlay/` | `Tekken8Overlay.dll`: the mods (`mods/`), game and Unreal access (`game/`), drawing (`render/`), the settings window (`menu/`), the updater (`update/`), helpers (`core/`) |
 | `injector/` | the original's injector, rebuilt; unused unless built with `-Dinjector` |
 | `tests/` | unit tests, UI preview renderer, DLL loader for Wine |
-| `tools/` | signature checker, proxy generator, reverse-engineering helper scripts |
+| `tools/` | signature checker, proxy generator, release signing (`make_update.py`), reverse-engineering helper scripts |
 | `docs/` | reverse-engineering notes, decompiled pseudocode, screenshots |
 | `third_party/` | Dear ImGui, MinHook, yaml-cpp, loguru (submodules), AMD FSR headers |
 

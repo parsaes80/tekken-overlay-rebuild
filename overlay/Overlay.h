@@ -14,6 +14,7 @@
 #include "menu/Menu.h"
 #include "mods/MenuFont.h"
 #include "mods/Mod.h"
+#include "mods/Updater.h"
 #include "mods/Watermark.h"
 #include "render/D3D12Hook.h"
 #include "render/FsrUpscaler.h"
@@ -49,6 +50,7 @@ private:
     std::vector<std::shared_ptr<Mod>> m_mods;
     std::shared_ptr<MenuFont> m_menuFont;
     std::shared_ptr<Watermark> m_watermark;
+    std::shared_ptr<Updater> m_updater;
     int m_waitConnection = 0;
     bool m_imguiReady = false;
 };

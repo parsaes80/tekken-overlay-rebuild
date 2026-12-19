@@ -1,10 +1,13 @@
-// dwmapi.dll proxy: forwards every export to the system dwmapi.dll and loads TekkenOverlay\Tekken8Overlay.dll.
+// dwmapi.dll proxy: forwards every export to the system dwmapi.dll, installs a staged update and loads
+// TekkenOverlay\Tekken8Overlay.dll.
 
 #include <windows.h>
 
 #include <cstdarg>
 #include <cstdio>
 #include <string>
+
+#include "update.h"
 
 static HMODULE g_self;
 
@@ -16,10 +19,10 @@ static std::wstring OwnDirectory()
     return result.substr(0, result.find_last_of(L"\\/"));
 }
 
-//===== Diagnostics: TekkenOverlay\dwmapi-proxy.log, only when TekkenOverlay\fps-diag exists =====
+//===== TekkenOverlay\dwmapi-proxy.log, only when TekkenOverlay\fps-diag exists or an update is staged =====
 static HANDLE g_log = INVALID_HANDLE_VALUE;
 
-static void Log(const char* format, ...)
+void Log(const char* format, ...)
 {
     if (g_log == INVALID_HANDLE_VALUE)
         return;
@@ -37,13 +40,21 @@ static void Log(const char* format, ...)
 
 static DWORD WINAPI LoadOverlay(LPVOID)
 {
-    const std::wstring overlay = OwnDirectory() + L"\\TekkenOverlay\\Tekken8Overlay.dll";
-    if (GetFileAttributesW(overlay.c_str()) == INVALID_FILE_ATTRIBUTES)
-        MessageBoxW(nullptr, (L"Tekken8Overlay.dll not found:\n" + overlay).c_str(), L"Tekken Overlay", MB_ICONWARNING);
-    else if (!LoadLibraryW(overlay.c_str()))
-        MessageBoxW(nullptr, (L"Could not load " + overlay).c_str(), L"Tekken Overlay", MB_ICONWARNING);
-    else
+    const std::wstring game = OwnDirectory();
+    const std::wstring overlay = game + L"\\TekkenOverlay\\Tekken8Overlay.dll";
+    const std::optional<std::string> updated = InstallStagedUpdate(game);
+    HMODULE module = LoadLibraryW(overlay.c_str());
+    if (!module && updated) {
+        Log("update: %s did not load (error %lu); restoring the previous version", updated->c_str(), GetLastError());
+        RestorePreviousVersion(game, *updated);
+        module = LoadLibraryW(overlay.c_str());
+    }
+    if (module)
         Log("overlay loaded: %ls", overlay.c_str());
+    else if (GetFileAttributesW(overlay.c_str()) == INVALID_FILE_ATTRIBUTES)
+        MessageBoxW(nullptr, (L"Tekken8Overlay.dll not found:\n" + overlay).c_str(), L"Tekken Overlay", MB_ICONWARNING);
+    else
+        MessageBoxW(nullptr, (L"Could not load " + overlay).c_str(), L"Tekken Overlay", MB_ICONWARNING);
     return 0;
 }
 
@@ -69,12 +80,15 @@ HRESULT WINAPI DwmapiNotImplemented() { return static_cast<HRESULT>(0x80004001);
 
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID)
 {
+    if (reason == DLL_PROCESS_DETACH && g_log != INVALID_HANDLE_VALUE)
+        CloseHandle(g_log);
     if (reason != DLL_PROCESS_ATTACH)
         return TRUE;
     g_self = module;
     DisableThreadLibraryCalls(module);
     const std::wstring overlayDirectory = OwnDirectory() + L"\\TekkenOverlay\\";
-    if (GetFileAttributesW((overlayDirectory + L"fps-diag").c_str()) != INVALID_FILE_ATTRIBUTES)
+    if (GetFileAttributesW((overlayDirectory + L"fps-diag").c_str()) != INVALID_FILE_ATTRIBUTES
+        || IsUpdateStaged(OwnDirectory()))
         g_log = CreateFileW((overlayDirectory + L"dwmapi-proxy.log").c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr,
                             CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 
