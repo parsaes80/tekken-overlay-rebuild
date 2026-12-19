@@ -12,6 +12,7 @@
 #include "mods/NetworkLag.h"
 #include "mods/PerformanceTweaks.h"
 #include "mods/ShowFlags.h"
+#include "mods/Updater.h"
 
 namespace overlay {
 
@@ -25,6 +26,7 @@ struct Pages {
     ShowFlags* showFlags;
     NetworkLag* networkLag;
     Console* console;
+    Updater* updater = nullptr;
     std::function<void()> drawDiagnostics; // empty unless diagnostics are on
 };
 

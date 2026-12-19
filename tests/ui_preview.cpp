@@ -22,6 +22,7 @@
 #include "menu/Menu.h"
 #include "menu/Pages.h"
 #include "menu/Widgets.h"
+#include "mods/Updater.h"
 #include "mods/Watermark.h"
 
 using namespace overlay;
@@ -113,19 +114,21 @@ int main(int argc, char** argv)
     auto console = std::make_shared<Console>(engine);
     auto interp = std::make_shared<Interpolation>(engine, tekken, nullptr, nullptr, nullptr);
     auto credits = std::make_shared<Watermark>(*display);
-    std::vector<std::shared_ptr<overlay::Mod>> mods { upscaling, display, fps, font, perf, flags, fov, lag, console, interp, credits };
+    auto updater = std::make_shared<Updater>(L"C:\\preview"); // never started: no network
+    std::vector<std::shared_ptr<overlay::Mod>> mods { upscaling, display, fps, font, perf, flags, fov, lag, console, interp, credits, updater };
     for (auto& mod : mods) mod->Load(settings.Section(mod->SettingsKey()));
 
-    Pages pages { fps.get(), interp.get(), fov.get(), font.get(), display.get(), perf.get(), flags.get(), lag.get(), console.get() };
+    Pages pages { fps.get(), interp.get(), fov.get(), font.get(), display.get(), perf.get(), flags.get(), lag.get(), console.get(), updater.get() };
     overlay::Menu window;
     window.AddSection("Display Settings", [pages] { DrawDisplaySettingsPage(pages); });
     window.AddSection("Misc", [pages] { DrawMiscPage(pages); });
     window.SetVisible(true);
 
-    const char* names[] = { "display-settings", "misc", "engine-show-flags" };
-    for (int page = 0; page < 3; ++page) {
+    const char* names[] = { "display-settings", "misc", "engine-show-flags", "update-notice" };
+    for (int page = 0; page < 4; ++page) {
         window.Select(page == 2 ? 0 : page);
-        window.SetVisible(page != 2);
+        window.SetVisible(page < 2);
+        updater->PreviewAvailable("1.3");
         for (int frame = 0; frame < 3; ++frame) {
             ImGui::NewFrame();
             if (frame > 0) { // after the window exists, make it tall enough to show the whole page
@@ -134,6 +137,8 @@ int main(int argc, char** argv)
             }
             //credits->DrawWatermark();
             window.Draw();
+            if (page == 3)
+                updater->DrawNotice(false);
             if (page == 2) { // the Engine Show Flags panel on its own (it sits below the fold in the page)
                 ImGui::SetNextWindowPos(ImVec2(10, 10));
                 ImGui::SetNextWindowSize(ImVec2(940, 1440));
